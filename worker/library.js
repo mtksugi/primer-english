@@ -1,3 +1,4 @@
+import { highlightedLimit } from '../web/vocabulary.js';
 import { plainText, audibleExpressions } from './text.js';
 import { XMLParser } from 'fast-xml-parser';
 import { download, publicUrl, RequestError } from './net.js';
@@ -157,4 +158,32 @@ export async function episodePage(db, id) {
   if (Array.isArray(study?.vocabulary))
     study.vocabulary = audibleExpressions(study.vocabulary, transcript);
   return { episode, primer: study, segments: transcript };
+}
+
+// Only fetch transcript segments referenced by vocabulary, even for long episodes.
+export async function reviewPage(db, page) {
+  const size = 10;
+  if (!/^[1-9]\d{0,6}$/.test(page))
+    throw new RequestError('復習のページ番号が正しくありません。', 400);
+  const { results } = await db.prepare(`
+    WITH page AS MATERIALIZED (
+      SELECT id, published FROM episodes
+      WHERE status='ready' AND primer IS NOT NULL
+      ORDER BY published DESC, id LIMIT ? OFFSET ?
+    )
+    SELECT p.id, p.title, s.title AS show_title, p.primer->'$.vocabulary' AS vocabulary,
+      (SELECT json_group_array(json(seg.value)) FROM json_each(p.segments) seg
+       WHERE seg.value->>'$.start' IN
+         (SELECT word.value->>'$.start_sec' FROM json_each(p.primer,'$.vocabulary') word)
+      ) AS sources
+    FROM page JOIN episodes p ON p.id=page.id JOIN shows s ON s.id=p.show_id
+    ORDER BY page.published DESC, page.id
+  `).bind(size + 1, (Number(page) - 1) * size).all();
+  const episodes = results.slice(0, size).map(({ vocabulary, sources, ...episode }) => ({
+    ...episode,
+    expressions: audibleExpressions(JSON.parse(vocabulary) ?? [], JSON.parse(sources))
+      .slice(0, highlightedLimit)
+      .map(({ term, meaning_ja }) => ({ term, meaning_ja })),
+  })).filter(e => e.expressions.length);
+  return { episodes, hasNext: results.length > size };
 }

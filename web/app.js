@@ -7,18 +7,23 @@ import {
   startPlayer,
 } from './player.js';
 import { episodeView } from './episode.js';
+import { reviewView, reviewPath } from './review.js';
 let generation = 0;
 let poll;
 async function route() {
   clearTimeout(poll);
   leavePlayer();
   const current = ++generation;
-  const [, area, id] = location.hash.slice(1).split('/');
+  const [, area, id, source, sourcePage] = location.hash.slice(1).split('/');
   app.innerHTML = '<p role="status">読み込み中…</p>';
   try {
     if (!area) {
       const data = await request('shows');
       if (current === generation) library(data);
+    } else if (area === 'review') {
+      const page = id ?? '1';
+      const data = await request('review?page=' + encodeURIComponent(page));
+      if (current === generation) reviewView(data, Number(page));
     } else if (area === 'shows') {
       const data = await request('shows/' + encodeURIComponent(id));
       if (current === generation) showLibrary(data, route);
@@ -29,7 +34,10 @@ async function route() {
           if (area === 'play') {
             leavePlayer();
             playerView(latest);
-          } else episodeView(latest, route, startPlayer);
+          } else {
+            const fromReview = source === 'review' && /^[1-9]\d{0,6}$/.test(sourcePage);
+            episodeView(latest, route, startPlayer, fromReview && reviewPath(Number(sourcePage)));
+          }
           if (latest.episode.status === 'working')
             poll = setTimeout(check, 3000);
         }

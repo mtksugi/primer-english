@@ -1,3 +1,4 @@
+import { highlightedLimit } from './vocabulary.js';
 import {
   app,
   esc,
@@ -27,9 +28,9 @@ function vocab(items) {
     '</ul>'
   );
 }
-export function episodeView({ episode: e, primer }, reload, onPlay) {
+export function episodeView({ episode: e, primer }, reload, onPlay, reviewPage) {
   app.innerHTML =
-    back('shows/' + e.show_id, e.show_title) + heading(e.title, meta(e), true);
+    (reviewPage ? back(reviewPage, '表現の復習') : back('shows/' + e.show_id, e.show_title)) + heading(e.title, meta(e), true);
   if (primer) {
     app.insertAdjacentHTML(
       'beforeend',
@@ -49,14 +50,14 @@ export function episodeView({ episode: e, primer }, reload, onPlay) {
           .join('') +
         '</ol></section>' +
         '<section><h2>耳に入れておきたい表現</h2>' +
-        vocab(primer.vocabulary.slice(0, 5)) +
+        vocab(primer.vocabulary.slice(0, highlightedLimit)) +
         '</section>' +
         '<details><summary>背景知識</summary><p>' +
         esc(primer.background_ja) +
         '</p></details>' +
-        (primer.vocabulary.length > 5
+        (primer.vocabulary.length > highlightedLimit
           ? '<details><summary>ほかの英語表現</summary>' +
-            vocab(primer.vocabulary.slice(5)) +
+            vocab(primer.vocabulary.slice(highlightedLimit)) +
             '</details>'
           : ''),
     );

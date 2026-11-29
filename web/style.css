@@ -202,7 +202,21 @@ details[open] { padding-bottom: .65rem; }
 #feedback:empty { display: none; }
 
 .review-group h2 a { display: inline-flex; align-items: center; min-height: 44px; font-family: var(--serif); }
-.review-group dl > div { padding-block: .55rem; }
-.review-group dl > div + div { border-top: 1px solid var(--line); }
-.review-group dt { font-weight: 650; overflow-wrap: anywhere; }
-.review-group dd { margin: 0; }
+
+.expression-row {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 44px;
+  align-items: start;
+  column-gap: .65rem;
+}
+.expression-row > details { border: 0; margin: 0; }
+.speaker {
+  display: grid;
+  place-items: center;
+  padding: 0;
+  width: 44px;
+  height: 44px;
+  color: var(--accent);
+}
+button.speaker.speaking { color: white; background: var(--accent); }
+.speech-note { grid-column: 1 / -1; font-size: .9rem; color: var(--muted); }

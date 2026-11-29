@@ -522,3 +522,76 @@ test('review can recover from a connection error and explains an empty collectio
   await expect(page.getByText(/回を選んで予習を作ると/)).toBeVisible();
   await expect(page.getByRole('link', { name: /番組ライブラリ/ })).toBeVisible();
 });
+
+async function stubSpeech(page) {
+  await page.addInitScript(() => {
+    window.pronunciations = [];
+    window.cancellations = 0;
+    Object.defineProperty(window, 'SpeechSynthesisUtterance', {
+      value: class { constructor(text) { this.text = text; } },
+    });
+    Object.defineProperty(window, 'speechSynthesis', { value: {
+      speak(utterance) { window.pronunciations.push(utterance); },
+      cancel() { window.cancellations++; },
+    } });
+  });
+}
+
+test('speak individual primer expressions, replace speech and keep examples independent', async ({ page }) => {
+  await stubSpeech(page);
+  await useEpisode(page, 'ready');
+  await page.goto('/#/episodes/school');
+  const speaker = term => page.getByRole('button', { name: term + ' の発音を聞く' });
+  await speaker('disruption').click();
+  await speaker('blanket ban').press('Enter');
+  await expect(page.getByText(segments[2].text, { exact: true })).toBeHidden();
+  const spoken = () => page.evaluate(() => window.pronunciations.map(u => [u.text, u.lang]));
+  expect(await spoken()).toEqual([['disruption', 'en-US'], ['blanket ban', 'en-US']]);
+  await page.evaluate(() => window.pronunciations[0].onend());
+  await expect(speaker('blanket ban')).toHaveClass(/speaking/);
+  await page.getByText('blanket ban', { exact: true }).click();
+  await expect(page.getByText(segments[2].text, { exact: true })).toBeVisible();
+  await page.getByText('ほかの英語表現', { exact: true }).click();
+  await speaker('consensus').click();
+  await page.evaluate(() => window.pronunciations.at(-1).onerror({ error: 'voice-unavailable' }));
+  await expect(page.getByText(/発音を再生できませんでした/)).toBeVisible();
+  await speaker('consensus').click();
+  await page.getByRole('link', { name: /Primer English 番組一覧/ }).click();
+  await expect(page.getByRole('heading', { name: '番組ライブラリ' })).toBeVisible();
+  expect(await page.evaluate(() => window.cancellations)).toBe(3);
+});
+
+test('review pronunciation pauses a playing podcast in place and leaves the source link intact', async ({ page }) => {
+  await stubSpeech(page);
+  await useEpisode(page, 'ready');
+  await useAudio(page);
+  await page.route('**/api/review?*', route => route.fulfill({ json: {
+    episodes: [{ ...episodes[0], expressions: [{ term: 'blanket ban', meaning_ja: '一律禁止' }] }],
+    hasNext: false,
+  } }));
+  await page.goto('/#/episodes/school');
+  await page.getByRole('button', { name: '再生する' }).click();
+  const media = page.locator('#media');
+  await expect.poll(() => media.evaluate(m => m.currentTime)).toBeGreaterThan(0);
+  await page.getByRole('link', { name: /Primer English 番組一覧/ }).click();
+  await page.getByRole('link', { name: '表現の復習', exact: true }).click();
+  await page.getByRole('button', { name: 'blanket ban の発音を聞く' }).click();
+  await expect(page.getByText('Podcastを一時停止しました。')).toBeVisible();
+  const position = await media.evaluate(m => m.currentTime);
+  expect(position).toBeGreaterThan(0);
+  expect(await media.evaluate(m => m.paused)).toBe(true);
+  expect(await page.evaluate(() => window.pronunciations[0].text)).toBe('blanket ban');
+  await page.getByRole('link', { name: episodes[0].title, exact: true }).click();
+  await expect(page.getByText(primer.summary_ja)).toBeVisible();
+  expect(await media.evaluate(m => m.currentTime)).toBe(position);
+});
+
+test('reading a primer and opening examples still work without a speech engine', async ({ page }) => {
+  await page.addInitScript(() => Object.defineProperty(window, 'speechSynthesis', { value: undefined }));
+  await useEpisode(page, 'ready');
+  await page.goto('/#/episodes/school');
+  await page.getByRole('button', { name: 'blanket ban の発音を聞く' }).click();
+  await expect(page.getByText(/このブラウザでは英語の読み上げを利用できません/)).toBeVisible();
+  await page.getByText('blanket ban', { exact: true }).click();
+  await expect(page.getByText(segments[2].text, { exact: true })).toBeVisible();
+});

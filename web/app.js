@@ -8,9 +8,13 @@ import {
 } from './player.js';
 import { episodeView } from './episode.js';
 import { reviewView, reviewPath } from './review.js';
+import { enablePronunciation } from './pronunciation.js';
+
+const stopPronunciation = enablePronunciation(app, document.querySelector('#media'));
 let generation = 0;
 let poll;
 async function route() {
+  stopPronunciation();
   clearTimeout(poll);
   leavePlayer();
   const current = ++generation;

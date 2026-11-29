@@ -32,7 +32,11 @@ a { color: var(--accent); text-underline-offset: .18em; }
 a, button, input, select, summary { -webkit-tap-highlight-color: #dbe2ff; }
 :focus-visible { outline: 3px solid var(--accent); outline-offset: 3px; }
 [hidden] { display: none !important; }
+html { scroll-padding-top: calc(5rem + env(safe-area-inset-top)); }
 .masthead {
+  position: sticky;
+  top: 0;
+  z-index: 1;
   background: var(--surface);
   border-bottom: 1px solid var(--line);
   padding-top: env(safe-area-inset-top);
@@ -43,7 +47,24 @@ a, button, input, select, summary { -webkit-tap-highlight-color: #dbe2ff; }
   padding-left: max(var(--gutter), env(safe-area-inset-left));
   padding-right: max(var(--gutter), env(safe-area-inset-right));
 }
-.masthead-inner { min-height: 4.25rem; display: flex; align-items: center; }
+.masthead-inner {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  column-gap: .6rem;
+  min-height: 4.25rem;
+}
+.review-link {
+  display: inline-flex;
+  align-items: center;
+  min-height: 44px;
+  padding-inline: .4rem;
+  font-weight: 650;
+  text-decoration: none;
+}
+.review-link[aria-current], .review-link:hover { text-decoration: underline; }
+.review-link[aria-current] { text-decoration-thickness: 2px; }
 .brand {
   display: inline-flex;
   align-items: center;

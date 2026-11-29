@@ -482,6 +482,37 @@ test('Phase 4 · open the PWA with an empty library at 320px', async ({ page }) 
   await fitsViewport(page);
 });
 
+test('open review from all screens, including a scrolled list and a playing episode', async ({ page }) => {
+  await useEpisode(page, 'ready');
+  await useAudio(page);
+  await page.route('**/api/review?*', route => route.fulfill({ json: { episodes: [], hasNext: false } }));
+  const review = page.getByRole('navigation', { name: 'メインナビゲーション' })
+    .getByRole('link', { name: '表現の復習' });
+  for (const path of ['/', '/#/shows/bbc', '/#/episodes/school']) {
+    await page.goto(path);
+    await expect(page.getByRole('heading', { level: 1 })).toBeVisible();
+    if (path.includes('shows')) {
+      await page.getByRole('button', { name: 'さらに表示' }).scrollIntoViewIfNeeded();
+      expect(await page.evaluate(() => window.scrollY)).toBeGreaterThan(100);
+    }
+    await expect(review).toBeInViewport();
+    await review.click();
+    await expect(page.getByRole('heading', { name: '表現の復習' })).toBeVisible();
+    await expect(review).toHaveAttribute('aria-current', 'location');
+    await page.goBack();
+    await expect(review).not.toHaveAttribute('aria-current', 'location');
+  }
+  await page.getByRole('button', { name: '再生する' }).click();
+  const media = page.locator('#media');
+  await expect.poll(() => media.evaluate(m => m.currentTime)).toBeGreaterThan(0);
+  await review.click();
+  await expect(page.getByRole('heading', { name: '表現の復習' })).toBeVisible();
+  expect(await media.evaluate(m => m.paused)).toBe(false);
+  await page.getByRole('link', { name: /プレーヤーに戻る/ }).click();
+  await expect(page.getByRole('button', { name: '一時停止' })).toBeVisible();
+  await fitsViewport(page);
+});
+
 test('review highlights across shows and return from an episode to the same page', async ({ page }) => {
   await useEpisode(page, 'ready');
   const group = { id: 'school', title: episodes[0].title, show_title: show.title,
@@ -501,7 +532,7 @@ test('review highlights across shows and return from an episode to the same page
   await page.getByRole('link', { name: '次のページ' }).click();
   await page.getByRole('link', { name: group.title }).click();
   await expect(page.getByText(primer.summary_ja)).toBeVisible();
-  await page.getByRole('link', { name: /表現の復習/ }).click();
+  await page.getByRole('main').getByRole('link', { name: /表現の復習/ }).click();
   await expect(page).toHaveURL(/#\/review\/2$/);
   await page.getByRole('link', { name: '前のページ' }).click();
   await expect(page.getByText('plant', { exact: true })).toHaveCount(2);

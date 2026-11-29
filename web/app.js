@@ -19,6 +19,9 @@ async function route() {
   leavePlayer();
   const current = ++generation;
   const [, area, id, source, sourcePage] = location.hash.slice(1).split('/');
+  const reviewLink = document.querySelector('.review-link');
+  if (area === 'review') reviewLink.setAttribute('aria-current', 'location');
+  else reviewLink.removeAttribute('aria-current');
   app.innerHTML = '<p role="status">読み込み中…</p>';
   try {
     if (!area) {

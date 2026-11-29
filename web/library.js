@@ -15,6 +15,7 @@ export function library({ shows, suggestions }) {
   );
   app.innerHTML =
     heading('番組ライブラリ') +
+    '<a class="button" href="#/review">表現の復習</a>' +
     '<div class="toolbar"><h2>登録した番組</h2>' +
     button('add', '番組を追加', 'secondary') +
     '</div>' +

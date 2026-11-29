@@ -481,3 +481,44 @@ test('Phase 4 · open the PWA with an empty library at 320px', async ({ page }) 
   await expect(page.getByRole('textbox', { name: 'RSSフィードのURL' })).toBeVisible();
   await fitsViewport(page);
 });
+
+test('review highlights across shows and return from an episode to the same page', async ({ page }) => {
+  await useEpisode(page, 'ready');
+  const group = { id: 'school', title: episodes[0].title, show_title: show.title,
+    expressions: [{ term: 'plant', meaning_ja: '植物' }] };
+  const second = { id: 'city', title: 'A greener city', show_title: 'Garden Notes',
+    expressions: [{ term: 'plant', meaning_ja: '植える' }] };
+  await page.route('**/api/review?*', route => {
+    const first = new URL(route.request().url()).searchParams.get('page') === '1';
+    return route.fulfill({ json: { episodes: first ? [second, group] : [group], hasNext: first } });
+  });
+  await page.goto('/');
+  await page.getByRole('link', { name: '表現の復習' }).click();
+  await expect(page.getByText('plant', { exact: true })).toHaveCount(2);
+  for (const [title, meaning] of [[second.title, '植える'], [group.title, '植物']])
+    await expect(page.locator('section').filter({ has: page.getByRole('link', { name: title }) })).toContainText(meaning);
+  await fitsViewport(page);
+  await page.getByRole('link', { name: '次のページ' }).click();
+  await page.getByRole('link', { name: group.title }).click();
+  await expect(page.getByText(primer.summary_ja)).toBeVisible();
+  await page.getByRole('link', { name: /表現の復習/ }).click();
+  await expect(page).toHaveURL(/#\/review\/2$/);
+  await page.getByRole('link', { name: '前のページ' }).click();
+  await expect(page.getByText('plant', { exact: true })).toHaveCount(2);
+});
+
+test('review can recover from a connection error and explains an empty collection', async ({ page }) => {
+  let fails = true;
+  await page.route('**/api/review?*', route => {
+    if (fails) {
+      fails = false;
+      return route.fulfill({ status: 503, json: { error: '接続を確認してください。' } });
+    }
+    return route.fulfill({ json: { episodes: [], hasNext: false } });
+  });
+  await page.goto('/#/review');
+  await expect(page.getByRole('alert')).toBeVisible();
+  await page.getByRole('button', { name: '再読み込み' }).click();
+  await expect(page.getByText(/回を選んで予習を作ると/)).toBeVisible();
+  await expect(page.getByRole('link', { name: /番組ライブラリ/ })).toBeVisible();
+});

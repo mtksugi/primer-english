@@ -1,7 +1,7 @@
 export { PrepareEpisode } from './workflow.js';
 import { startPreparation, reconcile } from './jobs.js';
 import { allowed } from './access.js';
-import { suggestions, syncFeed, showPage, episodePage } from './library.js';
+import { suggestions, syncFeed, showPage, episodePage, reviewPage } from './library.js';
 import { RequestError } from './net.js';
 
 export async function api(request, env) {
@@ -18,6 +18,8 @@ export async function api(request, env) {
     throw new RequestError('操作元を確認できません。', 403);
   if (!post && request.method !== 'GET')
     throw new RequestError('未対応の操作です。', 405);
+  if (resource === 'review' && !id && !action && !post)
+    return reviewPage(env.DB, url.searchParams.get('page') ?? '1');
   if (resource === 'shows') {
     if (!id) {
       if (post) return syncFeed(env.DB, (await request.json()).url);

@@ -1,3 +1,4 @@
+import { speakerButton } from './pronunciation.js';
 import { highlightedLimit } from './vocabulary.js';
 import {
   app,
@@ -16,13 +17,13 @@ function vocab(items) {
     items
       .map(
         (v) =>
-          '<li><details><summary><strong lang="en">' +
+          '<li class="expression-row"><details><summary><strong lang="en">' +
           esc(v.term) +
           '</strong>　' +
           esc(v.meaning_ja) +
           '</summary><blockquote lang="en">' +
           esc(v.example_en) +
-          '</blockquote></details></li>',
+          '</blockquote></details>' + speakerButton(v.term) + '</li>',
       )
       .join('') +
     '</ul>'

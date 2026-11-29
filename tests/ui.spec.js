@@ -3,7 +3,13 @@ import { test, expect } from '@playwright/test';
 const feed = 'https://example.org/news.xml';
 const show = { id: 'bbc', title: '6 Minute English', feed_url: feed };
 const episodes = [
-  { id: 'school', title: 'Is technology changing how we learn?', description: 'How screens change classroom routines.', published: '2026-11-20', duration: 402 },
+  {
+    id: 'school',
+    title: 'Is technology changing how we learn?',
+    description: 'How screens change classroom routines.',
+    published: '2026-11-20',
+    duration: 402,
+  },
   ...Array.from({ length: 349 }, (_, index) => ({
     id: 'archive-' + index,
     title: 'Archive discussion ' + (index + 1),
@@ -11,8 +17,21 @@ const episodes = [
     published: '2026-10-15',
     duration: 370,
   })),
-  { id: 'city', title: 'A greener city', description: 'A debate about trees in urban streets.', published: '2022-01-10', duration: 315 },
-].map((episode) => ({ ...episode, show_id: show.id, show_title: show.title, audio_url: '/fixture.wav', status: 'new', error: null }));
+  {
+    id: 'city',
+    title: 'A greener city',
+    description: 'A debate about trees in urban streets.',
+    published: '2022-01-10',
+    duration: 315,
+  },
+].map((episode) => ({
+  ...episode,
+  show_id: show.id,
+  show_title: show.title,
+  audio_url: '/fixture.wav',
+  status: 'new',
+  error: null,
+}));
 
 // Each test starts with its own account and episode state. Unknown API requests fail the test.
 async function useLibrary(page, { registerFails = false } = {}) {
@@ -21,12 +40,22 @@ async function useLibrary(page, { registerFails = false } = {}) {
     const path = new URL(route.request().url()).pathname;
     const method = route.request().method();
     if (path === '/api/shows' && method === 'GET') {
-      return route.fulfill({ json: { shows, suggestions: [{ title: 'Sample News', url: 'https://example.org/new.xml' }] } });
+      return route.fulfill({
+        json: {
+          shows,
+          suggestions: [
+            { title: 'Sample News', url: 'https://example.org/new.xml' },
+          ],
+        },
+      });
     }
     if (path === '/api/shows' && method === 'POST') {
       if (registerFails) {
         registerFails = false;
-        return route.fulfill({ status: 400, json: { error: 'RSSを取得できません。URLを確認してください。' } });
+        return route.fulfill({
+          status: 400,
+          json: { error: 'RSSを取得できません。URLを確認してください。' },
+        });
       }
       const { url } = route.request().postDataJSON();
       expect(url).toBe('https://example.org/new.xml');
@@ -36,11 +65,20 @@ async function useLibrary(page, { registerFails = false } = {}) {
     }
     const current = shows.find((entry) => path === '/api/shows/' + entry.id);
     if (current && method === 'GET') {
-      return route.fulfill({ json: { show: current, episodes: current.id === show.id ? episodes : [] } });
+      return route.fulfill({
+        json: {
+          show: current,
+          episodes: current.id === show.id ? episodes : [],
+        },
+      });
     }
-    const selected = episodes.find((entry) => path === '/api/episodes/' + entry.id);
+    const selected = episodes.find(
+      (entry) => path === '/api/episodes/' + entry.id,
+    );
     if (selected && method === 'GET') {
-      return route.fulfill({ json: { episode: selected, primer: null, segments: [] } });
+      return route.fulfill({
+        json: { episode: selected, primer: null, segments: [] },
+      });
     }
     throw new Error('Unexpected API request: ' + method + ' ' + path);
   });
@@ -55,19 +93,31 @@ async function fitsViewport(page) {
 }
 
 test.describe('Phase 1 · choosing an episode', () => {
-  test('browse past episodes, search by English title and clear the search', async ({ page }) => {
+  test('browse past episodes, search by English title and clear the search', async ({
+    page,
+  }) => {
     await useLibrary(page);
     await page.goto('/');
     await page.getByRole('link', { name: /6 Minute English/ }).click();
-    await expect(page.getByRole('link', { name: /Is technology/ })).toBeVisible();
+    await expect(
+      page.getByRole('link', { name: /Is technology/ }),
+    ).toBeVisible();
     const search = page.getByRole('searchbox');
     await search.fill('GREENER');
-    await expect(page.getByRole('link', { name: /A greener city/ })).toBeVisible();
-    await expect(page.getByRole('link', { name: /Is technology/ })).toHaveCount(0);
+    await expect(
+      page.getByRole('link', { name: /A greener city/ }),
+    ).toBeVisible();
+    await expect(page.getByRole('link', { name: /Is technology/ })).toHaveCount(
+      0,
+    );
     await search.fill('nothing matches');
-    await expect(page.getByRole('link', { name: /A greener city/ })).toHaveCount(0);
+    await expect(
+      page.getByRole('link', { name: /A greener city/ }),
+    ).toHaveCount(0);
     await search.fill('');
-    await expect(page.getByRole('link', { name: /Is technology/ })).toBeVisible();
+    await expect(
+      page.getByRole('link', { name: /Is technology/ }),
+    ).toBeVisible();
     await fitsViewport(page);
   });
 
@@ -82,18 +132,24 @@ test.describe('Phase 1 · choosing an episode', () => {
     await expect(input).toHaveValue('https://example.org/missing.xml');
     await input.fill('https://example.org/new.xml');
     await page.getByRole('button', { name: '登録する' }).click();
-    await expect(page.getByRole('heading', { name: 'Sample News' })).toBeVisible();
+    await expect(
+      page.getByRole('heading', { name: 'Sample News' }),
+    ).toBeVisible();
     await fitsViewport(page);
   });
 
-  test('return from an older episode to the expanded list', async ({ page }) => {
+  test('return from an older episode to the expanded list', async ({
+    page,
+  }) => {
     await useLibrary(page);
     await page.goto('/#/shows/bbc');
     const older = page.getByRole('link', { name: /Archive discussion 55\b/ });
     await expect(older).toHaveCount(0);
     await page.getByRole('button', { name: 'さらに表示' }).click();
     await older.click();
-    await expect(page.getByRole('heading', { name: 'Archive discussion 55' })).toBeVisible();
+    await expect(
+      page.getByRole('heading', { name: 'Archive discussion 55' }),
+    ).toBeVisible();
     await page.goBack();
     await expect(older).toBeVisible();
   });
@@ -116,12 +172,42 @@ const primer = {
     { start_sec: 22, title_ja: '授業と家庭の違い', title_en: 'At home' },
   ],
   vocabulary: [
-    { term: 'disruption', meaning_ja: '混乱', example_en: segments[1].text, start_sec: 10 },
-    { term: 'blanket ban', meaning_ja: '一律禁止', example_en: segments[2].text, start_sec: 22 },
-    { term: 'assessment', meaning_ja: '評価', example_en: segments[3].text, start_sec: segments[3].start },
-    { term: 'achievement', meaning_ja: '成果', example_en: segments[4].text, start_sec: segments[4].start },
-    { term: 'learning curve', meaning_ja: '習熟の過程', example_en: segments[5].text, start_sec: segments[5].start },
-    { term: 'consensus', meaning_ja: '合意', example_en: segments[6].text, start_sec: segments[6].start },
+    {
+      term: 'disruption',
+      meaning_ja: '混乱',
+      example_en: segments[1].text,
+      start_sec: 10,
+    },
+    {
+      term: 'blanket ban',
+      meaning_ja: '一律禁止',
+      example_en: segments[2].text,
+      start_sec: 22,
+    },
+    {
+      term: 'assessment',
+      meaning_ja: '評価',
+      example_en: segments[3].text,
+      start_sec: segments[3].start,
+    },
+    {
+      term: 'achievement',
+      meaning_ja: '成果',
+      example_en: segments[4].text,
+      start_sec: segments[4].start,
+    },
+    {
+      term: 'learning curve',
+      meaning_ja: '習熟の過程',
+      example_en: segments[5].text,
+      start_sec: segments[5].start,
+    },
+    {
+      term: 'consensus',
+      meaning_ja: '合意',
+      example_en: segments[6].text,
+      start_sec: segments[6].start,
+    },
   ],
 };
 
@@ -130,12 +216,19 @@ async function useEpisode(page, initialState) {
   let state = initialState;
   let submitted = 0;
   await page.route('**/api/episodes/school*', async (route) => {
-    if (route.request().method() !== 'GET') throw new Error('Expected episode lookup');
-    await route.fulfill({ json: {
-      episode: { ...episodes[0], status: state, error: state === 'failed' ? '生成に失敗しました' : null },
-      primer: state === 'ready' ? primer : null,
-      segments: state === 'ready' ? segments : [],
-    } });
+    if (route.request().method() !== 'GET')
+      throw new Error('Expected episode lookup');
+    await route.fulfill({
+      json: {
+        episode: {
+          ...episodes[0],
+          status: state,
+          error: state === 'failed' ? '生成に失敗しました' : null,
+        },
+        primer: state === 'ready' ? primer : null,
+        segments: state === 'ready' ? segments : [],
+      },
+    });
   });
   await page.route('**/api/episodes/school/prepare', async (route) => {
     expect(route.request().method()).toBe('POST');
@@ -143,38 +236,57 @@ async function useEpisode(page, initialState) {
     state = 'working';
     await route.fulfill({ status: 202, json: { status: state } });
   });
-  return { setState(next) { state = next; }, count: () => submitted };
+  return {
+    setState(next) {
+      state = next;
+    },
+    count: () => submitted,
+  };
 }
 
 test.describe('Phase 2 · preparing to listen', () => {
-  test('start once, recover after a failure and return to completed material', async ({ page }) => {
+  test('start once, recover after a failure and return to completed material', async ({
+    page,
+  }) => {
     const job = await useEpisode(page, 'new');
     await page.goto('/#/episodes/school');
     await page.getByRole('button', { name: '予習を作る' }).click();
     await expect.poll(job.count).toBe(1);
-    await expect(page.getByRole('button', { name: '予習を作る' })).toHaveCount(0);
+    await expect(page.getByRole('button', { name: '予習を作る' })).toHaveCount(
+      0,
+    );
     job.setState('failed');
     await page.reload();
     await page.getByRole('button', { name: 'もう一度試す' }).click();
     await expect.poll(job.count).toBe(2);
     job.setState('ready');
-    await expect(page.getByText(primer.summary_ja)).toBeVisible({ timeout: 15000 });
+    await expect(page.getByText(primer.summary_ja)).toBeVisible({
+      timeout: 15000,
+    });
     await page.reload();
     await expect(page.getByText(primer.summary_ja)).toBeVisible();
     expect(job.count()).toBe(2);
     await fitsViewport(page);
   });
 
-  test('read the topic, flow and first vocabulary, then open optional material', async ({ page }) => {
+  test('read the topic, flow and first vocabulary, then open optional material', async ({
+    page,
+  }) => {
     await useEpisode(page, 'ready');
     await page.goto('/#/episodes/school');
     const summary = page.getByText(primer.summary_ja, { exact: true });
-    const firstChapter = page.getByRole('listitem').filter({ hasText: primer.outline[0].title_ja });
-    const firstTerm = page.getByText(primer.vocabulary[0].term, { exact: true });
+    const firstChapter = page
+      .getByRole('listitem')
+      .filter({ hasText: primer.outline[0].title_ja });
+    const firstTerm = page.getByText(primer.vocabulary[0].term, {
+      exact: true,
+    });
     await expect(summary).toBeVisible();
     await expect(firstChapter).toBeVisible();
     await expect(firstTerm).toBeVisible();
-    const [topic, chapter, term] = await Promise.all([summary, firstChapter, firstTerm].map((entry) => entry.boundingBox()));
+    const [topic, chapter, term] = await Promise.all(
+      [summary, firstChapter, firstTerm].map((entry) => entry.boundingBox()),
+    );
     expect(chapter.y).toBeGreaterThan(topic.y);
     expect(term.y).toBeGreaterThan(chapter.y);
     const extra = page.getByText('consensus', { exact: true });
@@ -184,7 +296,9 @@ test.describe('Phase 2 · preparing to listen', () => {
     await fitsViewport(page);
   });
 
-  test('keep the playback action focused while checking generation progress', async ({ page }) => {
+  test('keep the playback action focused while checking generation progress', async ({
+    page,
+  }) => {
     await useEpisode(page, 'working');
     await page.goto('/#/episodes/school');
     const play = page.getByRole('button', { name: 'そのまま聴く' });
@@ -211,76 +325,159 @@ function silentWav(seconds) {
   const rate = 8000;
   const size = seconds * rate * 2;
   const bytes = Buffer.alloc(size + 44);
-  bytes.write('RIFF', 0); bytes.writeUInt32LE(size + 36, 4); bytes.write('WAVEfmt ', 8);
-  bytes.writeUInt32LE(16, 16); bytes.writeUInt16LE(1, 20); bytes.writeUInt16LE(1, 22);
-  bytes.writeUInt32LE(rate, 24); bytes.writeUInt32LE(2 * rate, 28);
-  bytes.writeUInt16LE(2, 32); bytes.writeUInt16LE(16, 34);
-  bytes.write('data', 36); bytes.writeUInt32LE(size, 40);
+  bytes.write('RIFF', 0);
+  bytes.writeUInt32LE(size + 36, 4);
+  bytes.write('WAVEfmt ', 8);
+  bytes.writeUInt32LE(16, 16);
+  bytes.writeUInt16LE(1, 20);
+  bytes.writeUInt16LE(1, 22);
+  bytes.writeUInt32LE(rate, 24);
+  bytes.writeUInt32LE(2 * rate, 28);
+  bytes.writeUInt16LE(2, 32);
+  bytes.writeUInt16LE(16, 34);
+  bytes.write('data', 36);
+  bytes.writeUInt32LE(size, 40);
   return bytes;
 }
 
 async function useAudio(page) {
   const body = silentWav(45);
   await page.route('**/fixture.wav', async (route) => {
-    const range = /^bytes=(\d+)-(\d*)$/.exec(route.request().headers()['range'] ?? '');
-    if (!range) return route.fulfill({ contentType: 'audio/wav', headers: { 'accept-ranges': 'bytes' }, body });
+    const range = /^bytes=(\d+)-(\d*)$/.exec(
+      route.request().headers()['range'] ?? '',
+    );
+    if (!range)
+      return route.fulfill({
+        contentType: 'audio/wav',
+        headers: { 'accept-ranges': 'bytes' },
+        body,
+      });
     const start = Number(range[1]);
-    const end = Math.min(range[2] ? Number(range[2]) : body.length - 1, body.length - 1);
+    const end = Math.min(
+      range[2] ? Number(range[2]) : body.length - 1,
+      body.length - 1,
+    );
     return route.fulfill({
       status: 206,
       contentType: 'audio/wav',
-      headers: { 'accept-ranges': 'bytes', 'content-range': `bytes ${start}-${end}/${body.length}` },
+      headers: {
+        'accept-ranges': 'bytes',
+        'content-range': `bytes ${start}-${end}/${body.length}`,
+      },
       body: body.subarray(start, end + 1),
     });
   });
 }
 test.describe('Phase 3 · listening to an episode', () => {
-  test('receive new study material while playback continues', async ({ page }) => {
+  test('receive new study material while playback continues', async ({
+    page,
+  }) => {
     const job = await useEpisode(page, 'working');
     await useAudio(page);
     await page.goto('/#/episodes/school');
     await page.getByRole('button', { name: 'そのまま聴く' }).click();
     const media = page.locator('#media');
-    await expect.poll(() => media.evaluate((m) => !m.paused && m.currentTime > 0)).toBe(true);
+    await expect
+      .poll(() => media.evaluate((m) => !m.paused && m.currentTime > 0))
+      .toBe(true);
     await expect(page.getByText('文字起こし', { exact: true })).toHaveCount(0);
     await page.waitForURL('**/#/play/school');
     await expect(page.getByRole('button', { name: '一時停止' })).toBeVisible();
     job.setState('ready');
-    await expect(page.getByText('文字起こし', { exact: true })).toBeVisible({ timeout: 10000 });
-    await expect.poll(() => media.evaluate((m) => !m.paused && m.currentTime > 1)).toBe(true);
+    await expect(page.getByText('文字起こし', { exact: true })).toBeVisible({
+      timeout: 10000,
+    });
+    await expect
+      .poll(() => media.evaluate((m) => !m.paused && m.currentTime > 1))
+      .toBe(true);
   });
 
-  test('play, pause, change speed and find a vocabulary occurrence in the transcript', async ({ page }) => {
+  test('play, pause, change speed and find a vocabulary occurrence in the transcript', async ({
+    page,
+  }) => {
     await useEpisode(page, 'ready');
     await useAudio(page);
     await page.goto('/#/episodes/school');
     await page.getByText('再生する', { exact: true }).click();
     const media = page.locator('#media');
-    await expect.poll(() => media.evaluate((m) => !m.paused && m.currentTime > 0)).toBe(true);
+    await expect
+      .poll(() => media.evaluate((m) => !m.paused && m.currentTime > 0))
+      .toBe(true);
     await page.getByRole('button', { name: '一時停止' }).click();
     await expect.poll(() => media.evaluate((m) => m.paused)).toBe(true);
-    await expect(page.getByText(segments[2].text, { exact: true })).toBeHidden();
+    await expect(
+      page.getByText(segments[2].text, { exact: true }),
+    ).toBeHidden();
     await page.getByText('文字起こし', { exact: true }).click();
-    await expect(page.getByText(segments[2].text, { exact: true })).toBeVisible();
+    await expect(
+      page.getByText(segments[2].text, { exact: true }),
+    ).toBeVisible();
     const speed = page.getByRole('combobox', { name: '再生速度' });
     const speedLabel = speed.locator('..');
     expect((await speedLabel.boundingBox()).height).toBeGreaterThanOrEqual(44);
     await speed.selectOption('0.8');
     await expect.poll(() => media.evaluate((m) => m.playbackRate)).toBe(0.8);
     await page.getByRole('button', { name: /blanket ban/ }).click();
-    await expect.poll(() => media.evaluate((m) => m.currentTime)).toBeGreaterThanOrEqual(21.8);
+    await expect
+      .poll(() => media.evaluate((m) => m.currentTime))
+      .toBeGreaterThanOrEqual(21.8);
     await expect(page.getByText(/今ここ.*授業と家庭の違い/)).toBeVisible();
-    await expect(page.locator('[aria-current="time"]')).toContainText(segments[2].text);
+    await expect(page.locator('[aria-current="time"]')).toContainText(
+      segments[2].text,
+    );
     await page.getByRole('button', { name: /10秒戻/ }).click();
-    await expect.poll(() => media.evaluate((m) => m.currentTime)).toBeLessThan(15);
+    await expect
+      .poll(() => media.evaluate((m) => m.currentTime))
+      .toBeLessThan(15);
     await page.getByRole('button', { name: /30秒進/ }).click();
-    await expect.poll(() => media.evaluate((m) => m.currentTime)).toBeGreaterThan(40);
+    await expect
+      .poll(() => media.evaluate((m) => m.currentTime))
+      .toBeGreaterThan(40);
     await fitsViewport(page);
-    await page.getByRole('link', {name: 'エピソードに戻る', exact: false}).click();
+    await page
+      .getByRole('link', { name: 'エピソードに戻る', exact: false })
+      .click();
     await expect(page.getByText(primer.summary_ja)).toBeVisible();
     await expect.poll(() => media.evaluate((m) => !m.paused)).toBe(true);
-    await page.getByRole('link', {name: /プレーヤーに戻る/}).click();
-    await expect(page.getByRole('button', {name: '一時停止'})).toBeVisible();
-    await expect.poll(() => media.evaluate((m) => m.currentTime)).toBeGreaterThan(40);
+    await page.getByRole('link', { name: /プレーヤーに戻る/ }).click();
+    await expect(page.getByRole('button', { name: '一時停止' })).toBeVisible();
+    await expect
+      .poll(() => media.evaluate((m) => m.currentTime))
+      .toBeGreaterThan(40);
   });
+});
+
+test('Phase 4 · open the PWA with an empty library at 320px', async ({ page }) => {
+  await page.setViewportSize({ width: 320, height: 568 });
+  await page.route('**/api/shows', (route) => route.fulfill({ json: {
+    shows: [],
+    suggestions: [{ title: '6 Minute English', url: feed }],
+  } }));
+  await page.goto('/');
+  const manifestLink = page.locator('link[rel=manifest]');
+  await expect(manifestLink).toHaveAttribute('crossorigin', 'use-credentials');
+  const response = await page.request.get(await manifestLink.getAttribute('href'));
+  expect(response.ok()).toBe(true);
+  const manifest = await response.json();
+  expect(manifest.display).toBe('standalone');
+  expect(manifest.scope).toBe('/');
+  const touchIcon = await page.locator('link[rel=apple-touch-icon]').getAttribute('href');
+  const icons = [
+    ...manifest.icons,
+    { src: touchIcon, sizes: '180x180' },
+  ];
+  for (const { src, sizes } of icons) {
+    const dimensions = await page.evaluate(async (path) => {
+      const icon = new Image();
+      icon.src = path;
+      await icon.decode();
+      return icon.naturalWidth + 'x' + icon.naturalHeight;
+    }, src);
+    expect(dimensions).toBe(sizes);
+  }
+  await page.goto(manifest.start_url);
+  await expect(page.getByRole('heading', { name: '番組ライブラリ' })).toBeVisible();
+  await expect(page.getByRole('button', { name: '6 Minute English' })).toBeVisible();
+  await expect(page.getByRole('textbox', { name: 'RSSフィードのURL' })).toBeVisible();
+  await fitsViewport(page);
 });

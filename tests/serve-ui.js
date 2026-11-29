@@ -17,13 +17,20 @@ const types = {
 createServer(async (request, response) => {
   try {
     const { pathname } = new URL(request.url, 'http://127.0.0.1');
-    const file = resolve(root, '.' + (pathname === '/' ? '/index.html' : pathname));
+    const file = resolve(
+      root,
+      '.' + (pathname === '/' ? '/index.html' : pathname),
+    );
     if (!file.startsWith(root + sep)) {
       response.writeHead(403).end();
       return;
     }
     const data = await readFile(file);
-    response.writeHead(200, { 'content-type': types[extname(file)] ?? 'application/octet-stream' }).end(data);
+    response
+      .writeHead(200, {
+        'content-type': types[extname(file)] ?? 'application/octet-stream',
+      })
+      .end(data);
   } catch {
     response.writeHead(404).end();
   }

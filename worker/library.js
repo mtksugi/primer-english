@@ -1,78 +1,160 @@
+import { plainText, audibleExpressions } from './text.js';
 import { XMLParser } from 'fast-xml-parser';
 import { download, publicUrl, RequestError } from './net.js';
 
 export const suggestions = [
-  {title:'6 Minute English',url:'https://podcasts.files.bbci.co.uk/p02pc9tn.rss'},
-  {title:'Learning Easy English',url:'https://podcasts.files.bbci.co.uk/p0hsrwv5.rss'},
-  {title:'Lex Fridman Podcast',url:'https://lexfridman.com/feed/podcast/'}
+  {
+    title: '6 Minute English',
+    url: 'https://podcasts.files.bbci.co.uk/p02pc9tn.rss',
+  },
+  {
+    title: 'Learning Easy English',
+    url: 'https://podcasts.files.bbci.co.uk/p0hsrwv5.rss',
+  },
+  { title: 'Lex Fridman Podcast', url: 'https://lexfridman.com/feed/podcast/' },
 ];
-const parser = new XMLParser({ignoreAttributes:false,parseTagValue:false,trimValues:true});
-const array = value => Array.isArray(value) ? value : value ? [value] : [];
-const value = node => String(node?.['#text'] ?? (typeof node === 'string' ? node : ''));
-function safeUrl(raw,base) {
+const parser = new XMLParser({
+  ignoreAttributes: false,
+  parseTagValue: false,
+  trimValues: true,
+});
+const array = (value) => (Array.isArray(value) ? value : value ? [value] : []);
+const value = (node) =>
+  String(node?.['#text'] ?? (typeof node === 'string' ? node : ''));
+function safeUrl(raw, base) {
   if (!raw) return null;
-  try { return publicUrl(raw,base); } catch { return null; }
+  try {
+    return publicUrl(raw, base);
+  } catch {
+    return null;
+  }
 }
 function plain(node) {
-  return value(node).replace(/<[^>]*>/g,' ').replace(/&nbsp;/gi,' ').replace(/&amp;/g,'&').replace(/\s+/g,' ').trim();
+  return plainText(value(node));
 }
 export function seconds(value) {
   if (!value || !/^\d+(?::\d{1,2}){0,2}$/.test(value)) return null;
-  return String(value).split(':').reduce((n,v)=>n*60+Number(v),0);
+  return String(value)
+    .split(':')
+    .reduce((n, v) => n * 60 + Number(v), 0);
 }
 export function parseFeed(xml, base) {
-  if (/<!DOCTYPE|<!ENTITY/i.test(xml)) throw new RequestError('この形式のRSSには対応していません。');
+  if (/<!DOCTYPE|<!ENTITY/i.test(xml))
+    throw new RequestError('この形式のRSSには対応していません。');
   const channel = parser.parse(xml)?.rss?.channel;
-  if (!channel) throw new RequestError('PodcastのRSSフィードを指定してください。');
+  if (!channel)
+    throw new RequestError('PodcastのRSSフィードを指定してください。');
   const items = [];
   for (const e of array(channel.item)) {
-    const enclosure = array(e.enclosure).find(n=>!n['@_type'] || /^(audio\/|application\/octet-stream)/i.test(n['@_type']));
-    const audio = safeUrl(enclosure?.['@_url'],base);
+    const enclosure = array(e.enclosure).find(
+      (n) =>
+        !n['@_type'] ||
+        /^(audio\/|application\/octet-stream)/i.test(n['@_type']),
+    );
+    const audio = safeUrl(enclosure?.['@_url'], base);
     if (!audio || !plain(e.title)) continue;
     const transcripts = array(e['podcast:transcript']);
-    const timed = transcripts.find(t=>/vtt|srt|subrip|json/i.test(t['@_type'] || t['@_url']));
-    const lexTranscript = new URL(base).hostname === 'lexfridman.com'
-      ? value(e.description).match(/href=["'](https:\/\/lexfridman\.com\/[a-z0-9-]+-transcript\/?)(?:["'])/i)?.[1]
-      : null;
+    const timed = transcripts.find((t) =>
+      /vtt|srt|subrip|json/i.test(t['@_type'] || t['@_url']),
+    );
+    const lexTranscript =
+      new URL(base).hostname === 'lexfridman.com'
+        ? value(e.description).match(
+            /href=["'](https:\/\/lexfridman\.com\/[a-z0-9-]+-transcript\/?)(?:["'])/i,
+          )?.[1]
+        : null;
     const date = Date.parse(value(e.pubDate));
-    items.push({guid:value(e.guid) || audio,title:plain(e.title),audio,
-      description:plain(e.description || e['itunes:summary'] || e['content:encoded']).slice(0,3500),
-      published:Number.isFinite(date) ? new Date(date).toISOString() : '',
-      duration:seconds(value(e['itunes:duration'])), transcript:safeUrl(timed?.['@_url'] || lexTranscript,base),page:safeUrl(value(e.link),base)});
+    items.push({
+      guid: value(e.guid) || audio,
+      title: plain(e.title),
+      audio,
+      description: plain(
+        e.description || e['itunes:summary'] || e['content:encoded'],
+      ).slice(0, 3500),
+      published: Number.isFinite(date) ? new Date(date).toISOString() : '',
+      duration: seconds(value(e['itunes:duration'])),
+      transcript: safeUrl(timed?.['@_url'] || lexTranscript, base),
+      page: safeUrl(value(e.link), base),
+    });
   }
-  if (!items.length) throw new RequestError('再生できる音声がRSSに見つかりません。');
-  return {title:plain(channel.title) || new URL(base).hostname,items};
+  if (!items.length)
+    throw new RequestError('再生できる音声がRSSに見つかりません。');
+  return { title: plain(channel.title) || new URL(base).hostname, items };
 }
-export async function syncFeed(db,input,fetcher = fetch) {
+export async function syncFeed(db, input, fetcher = fetch) {
   const url = publicUrl(input);
-  const {title,items} = parseFeed(await download(url,{limit:12*1024*1024,fetcher}),url);
-  const hash = new Uint8Array(await crypto.subtle.digest('SHA-256',new TextEncoder().encode(url)));
-  const id = Array.from(hash.slice(0,12),v=>v.toString(16).padStart(2,'0')).join('');
-  const batch = [db.prepare('INSERT INTO shows VALUES(?,?,?,?) ON CONFLICT(id) DO UPDATE SET title=excluded.title,updated_at=excluded.updated_at')
-    .bind(id,url,title,Date.now())];
-  const invalidate = ['job','error','primer','segments','status'].map(column=>{
-    const reset = column === 'status' ? "'new'" : 'NULL';
-    return column+'=CASE WHEN episodes.audio_url<>excluded.audio_url THEN '+reset+' ELSE episodes.'+column+' END';
-  }).join(',');
+  const { title, items } = parseFeed(
+    await download(url, { limit: 12 * 1024 * 1024, fetcher }),
+    url,
+  );
+  const hash = new Uint8Array(
+    await crypto.subtle.digest('SHA-256', new TextEncoder().encode(url)),
+  );
+  const id = Array.from(hash.slice(0, 12), (v) =>
+    v.toString(16).padStart(2, '0'),
+  ).join('');
+  const batch = [
+    db
+      .prepare(
+        'INSERT INTO shows VALUES(?,?,?,?) ON CONFLICT(id) DO UPDATE SET title=excluded.title,updated_at=excluded.updated_at',
+      )
+      .bind(id, url, title, Date.now()),
+  ];
+  const invalidate = ['job', 'error', 'primer', 'segments', 'status']
+    .map((column) => {
+      const reset = column === 'status' ? "'new'" : 'NULL';
+      return (
+        column +
+        '=CASE WHEN episodes.audio_url<>excluded.audio_url THEN ' +
+        reset +
+        ' ELSE episodes.' +
+        column +
+        ' END'
+      );
+    })
+    .join(',');
   for (let i = 0; i < items.length; i += 40) {
-    batch.push(db.prepare(`INSERT INTO episodes(show_id,guid,title,description,published,duration,audio_url,transcript_url,page_url)
+    batch.push(
+      db
+        .prepare(
+          `INSERT INTO episodes(show_id,guid,title,description,published,duration,audio_url,transcript_url,page_url)
       SELECT ?,value->>'guid',value->>'title',value->>'description',value->>'published',value->>'duration',value->>'audio',value->>'transcript',value->>'page'
       FROM json_each(?) WHERE true ON CONFLICT(show_id,guid) DO UPDATE SET
       title=excluded.title,description=excluded.description,published=excluded.published,duration=excluded.duration,
-      audio_url=excluded.audio_url,transcript_url=excluded.transcript_url,page_url=excluded.page_url,${invalidate}`).bind(id,JSON.stringify(items.slice(i,i+40))));
+      audio_url=excluded.audio_url,transcript_url=excluded.transcript_url,page_url=excluded.page_url,${invalidate}`,
+        )
+        .bind(id, JSON.stringify(items.slice(i, i + 40))),
+    );
   }
   await db.batch(batch);
-  return {id};
+  return { id };
 }
-export async function showPage(db,id) {
-  const show = await db.prepare('SELECT * FROM shows WHERE id=?').bind(id).first();
-  if (!show) throw new RequestError('番組が見つかりません。',404);
-  const {results:episodes} = await db.prepare('SELECT id,title,substr(description,1,240) description,published,duration,status FROM episodes WHERE show_id=? ORDER BY published DESC,rowid').bind(id).all();
-  return {show,episodes};
+export async function showPage(db, id) {
+  const show = await db
+    .prepare('SELECT * FROM shows WHERE id=?')
+    .bind(id)
+    .first();
+  if (!show) throw new RequestError('番組が見つかりません。', 404);
+  const { results: episodes } = await db
+    .prepare(
+      'SELECT id,title,substr(description,1,240) description,published,duration,status FROM episodes WHERE show_id=? ORDER BY published DESC,rowid',
+    )
+    .bind(id)
+    .all();
+  return { show, episodes };
 }
-export async function episodePage(db,id) {
-  const row = await db.prepare('SELECT e.*,s.title show_title FROM episodes e JOIN shows s ON s.id=e.show_id WHERE e.id=?').bind(id).first();
-  if (!row) throw new RequestError('エピソードが見つかりません。',404);
-  const {primer,segments,job,guid,...episode} = row;
-  return {episode,primer:JSON.parse(primer),segments:JSON.parse(segments) || []};
+export async function episodePage(db, id) {
+  const row = await db
+    .prepare(
+      'SELECT e.*,s.title show_title FROM episodes e JOIN shows s ON s.id=e.show_id WHERE e.id=?',
+    )
+    .bind(id)
+    .first();
+  if (!row) throw new RequestError('エピソードが見つかりません。', 404);
+  const { primer, segments, job, guid, ...episode } = row;
+  const transcript = JSON.parse(segments) || [];
+  const study = JSON.parse(primer);
+  if (Array.isArray(study?.vocabulary))
+    study.vocabulary = audibleExpressions(study.vocabulary, transcript);
+  return { episode, primer: study, segments: transcript };
 }

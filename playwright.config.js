@@ -7,7 +7,13 @@ export default defineConfig({
   testMatch: '**/ui.spec.js',
   use: { baseURL, trace: 'retain-on-failure', screenshot: 'on' },
   projects: [
-    { name: 'Desktop Chrome', use: { ...devices['Desktop Chrome'], viewport: { width: 1280, height: 800 } } },
+    {
+      name: 'Desktop Chrome',
+      use: {
+        ...devices['Desktop Chrome'],
+        viewport: { width: 1280, height: 800 },
+      },
+    },
     { name: 'iPhone Safari', use: { ...devices['iPhone 13'] } },
   ],
   webServer: {

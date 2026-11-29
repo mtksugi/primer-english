@@ -1,0 +1,49 @@
+# Primer English
+
+英語のPodcastを選び、日本語で話題・流れ・表現を予習してから、元の音声をiPhoneで聴く本人用のWebアプリです。[アプリを開く](https://primer-english.mtk-sugi.workers.dev)
+
+## iPhoneで使う
+
+1. Safariでアプリを開き、Cloudflare Accessの本人用メール認証を済ませます。共有メニューからホーム画面にも追加できます。
+2. 番組を開き、英語タイトルで過去回を選びます。「番組を追加」からおすすめ番組または公開RSSを登録できます。各番組の「一覧を更新」で新着を取り込みます。
+3. 「予習を作る」を押します。処理はCloudflare上で続き、画面を離れても同じ回を開くと続きを確認できます。配信元の紹介文を読んだり、すぐに再生したりすることもできます。
+4. 予習を読んだら「再生する」を押します。英語表現をタップすると該当箇所から再生します。文字起こしは必要に応じて開けます。
+
+## 構成
+
+静的なHTML・CSS・JavaScriptをCloudflare Workerから配信します。Cloudflare Accessが全URLを保護し、Workerでも署名・発行元・アプリのAUDを検証します。公開リポジトリに音声、英語の文字起こし、生成済みの予習、APIキーは含めません。
+
+D1に番組、各回の情報、文字起こし、予習を保存します。Workflowsが生成処理を担当し、配信元の時刻付き文字起こし（WebVTT・SRT・Podcast用JSON、Lex Fridmanの公式文字起こし）を優先します。音声認識にはWorkers AIのWhisperを使います。長尺MP3は配信元のRange応答で分割し、フレームごとの再生時間から時刻を引き継ぎます。長尺の分割に対応しない配信形式はエラーを表示します。予習はOpenAI Responses APIのGPT-6.2 Solで生成します。再生時は番組の配信元へ接続します。
+
+## 開発とテスト
+
+Node.js 24とnpmを使用します。
+
+```sh
+npm ci
+npx wrangler d1 migrations apply primer-english --local
+npm run dev
+```
+
+開発時の認証省略はlocalhostに限定されます。生成を試す場合はローカルの `.dev.vars` に `OPENAI_API_KEY` を設定し、Workers AIに接続できるCloudflareアカウントでWranglerにログインします。
+
+```sh
+npm test
+npx playwright install chromium webkit
+npm run test:ui
+```
+
+Nodeのテストは一時SQLiteを使います。ブラウザテストは架空の番組と45秒の音声でライブラリ、生成の失敗と再試行、再生を検証します。GitHub Actionsでも両方を実行します。
+
+## デプロイ
+
+既存環境の更新は、テスト後に次を実行します。
+
+```sh
+npx wrangler d1 migrations apply primer-english --remote
+npm run deploy
+```
+
+別アカウントで運用する場合は専用D1を作成し、Wrangler設定のD1 ID、チームドメイン、Access AUDをその環境に合わせます。Workerの全トラフィックに本人のみを許可するAccessポリシーを適用し、Worker Secretに `OPENAI_API_KEY` を登録します。
+
+[製品仕様](SPEC.md)・[各フェーズのコード・UIレビューのルール](CONTRIBUTING.md)・[検証結果](docs/reviews.md)

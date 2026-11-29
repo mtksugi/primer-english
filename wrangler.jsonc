@@ -23,5 +23,12 @@
     "TEAM_DOMAIN": "https://mtk11.cloudflareaccess.com",
     "OPENAI_MODEL": "gpt-6.2-sol",
     "POLICY_AUD": "04fa962509bb4e08ed191db64177752505421ba3051696086d606faf2e3a0ac3"
-  }
+  },
+  "workflows": [
+    {
+      "name": "primer-english-prepare",
+      "binding": "PREP",
+      "class_name": "PrepareEpisode"
+    }
+  ]
 }

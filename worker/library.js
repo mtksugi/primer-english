@@ -31,11 +31,14 @@ export function parseFeed(xml, base) {
     if (!audio || !plain(e.title)) continue;
     const transcripts = array(e['podcast:transcript']);
     const timed = transcripts.find(t=>/vtt|srt|subrip|json/i.test(t['@_type'] || t['@_url']));
+    const lexTranscript = new URL(base).hostname === 'lexfridman.com'
+      ? value(e.description).match(/href=["'](https:\/\/lexfridman\.com\/[a-z0-9-]+-transcript\/?)(?:["'])/i)?.[1]
+      : null;
     const date = Date.parse(value(e.pubDate));
     items.push({guid:value(e.guid) || audio,title:plain(e.title),audio,
       description:plain(e.description || e['itunes:summary'] || e['content:encoded']).slice(0,3500),
       published:Number.isFinite(date) ? new Date(date).toISOString() : '',
-      duration:seconds(value(e['itunes:duration'])), transcript:safeUrl(timed?.['@_url'],base),page:safeUrl(value(e.link),base)});
+      duration:seconds(value(e['itunes:duration'])), transcript:safeUrl(timed?.['@_url'] || lexTranscript,base),page:safeUrl(value(e.link),base)});
   }
   if (!items.length) throw new RequestError('再生できる音声がRSSに見つかりません。');
   return {title:plain(channel.title) || new URL(base).hostname,items};

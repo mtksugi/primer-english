@@ -1,3 +1,5 @@
+export {PrepareEpisode} from './workflow.js';
+import {startPreparation,reconcile} from './jobs.js';
 import {allowed} from './access.js';
 import {suggestions,syncFeed,showPage,episodePage} from './library.js';
 import {RequestError} from './net.js';
@@ -23,7 +25,11 @@ export async function api(request,env) {
       return syncFeed(env.DB,show.feed_url);
     }
   }
-  if (resource === 'episodes' && id && !action && !post) return episodePage(env.DB,id);
+  if (resource === 'episodes' && id && post && action === 'prepare') return startPreparation(env,id);
+  if (resource === 'episodes' && id && !action && !post) {
+    await reconcile(env,id);
+    return episodePage(env.DB,id);
+  }
   throw new RequestError('見つかりません。',404);
 }
 

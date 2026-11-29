@@ -98,3 +98,110 @@ test.describe('Phase 1 · choosing an episode', () => {
     await expect(older).toBeVisible();
   });
 });
+
+const segments = [
+  { start: 0, end: 10, text: 'This is an introduction.' },
+  { start: 10, end: 22, text: 'We have a disruption at school.' },
+  { start: 22, end: 25, text: 'A blanket ban is discussed.' },
+  { start: 25, end: 28, text: 'They shared the assessment.' },
+  { start: 28, end: 32, text: 'It was an achievement.' },
+  { start: 32, end: 38, text: 'It has a learning curve.' },
+  { start: 38, end: 45, text: 'They reached a consensus.' },
+];
+const primer = {
+  summary_ja: '学校で使うデジタル機器と学び方の変化をたどります。',
+  background_ja: 'PISAは国際的な学習到達度調査です。',
+  outline: [
+    { start_sec: 0, title_ja: '学校での変化', title_en: 'At school' },
+    { start_sec: 22, title_ja: '授業と家庭の違い', title_en: 'At home' },
+  ],
+  vocabulary: [
+    { term: 'disruption', meaning_ja: '混乱', example_en: segments[1].text, start_sec: 10 },
+    { term: 'blanket ban', meaning_ja: '一律禁止', example_en: segments[2].text, start_sec: 22 },
+    { term: 'assessment', meaning_ja: '評価', example_en: segments[3].text, start_sec: segments[3].start },
+    { term: 'achievement', meaning_ja: '成果', example_en: segments[4].text, start_sec: segments[4].start },
+    { term: 'learning curve', meaning_ja: '習熟の過程', example_en: segments[5].text, start_sec: segments[5].start },
+    { term: 'consensus', meaning_ja: '合意', example_en: segments[6].text, start_sec: segments[6].start },
+  ],
+};
+
+async function useEpisode(page, initialState) {
+  await useLibrary(page);
+  let state = initialState;
+  let submitted = 0;
+  await page.route('**/api/episodes/school*', async (route) => {
+    if (route.request().method() !== 'GET') throw new Error('Expected episode lookup');
+    await route.fulfill({ json: {
+      episode: { ...episodes[0], status: state, error: state === 'failed' ? '生成に失敗しました' : null },
+      primer: state === 'ready' ? primer : null,
+      segments: state === 'ready' ? segments : [],
+    } });
+  });
+  await page.route('**/api/episodes/school/prepare', async (route) => {
+    expect(route.request().method()).toBe('POST');
+    submitted++;
+    state = 'working';
+    await route.fulfill({ status: 202, json: { status: state } });
+  });
+  return { setState(next) { state = next; }, count: () => submitted };
+}
+
+test.describe('Phase 2 · preparing to listen', () => {
+  test('start once, recover after a failure and return to completed material', async ({ page }) => {
+    const job = await useEpisode(page, 'new');
+    await page.goto('/#/episodes/school');
+    await page.getByRole('button', { name: '予習を作る' }).click();
+    await expect.poll(job.count).toBe(1);
+    await expect(page.getByRole('button', { name: '予習を作る' })).toHaveCount(0);
+    job.setState('failed');
+    await page.reload();
+    await page.getByRole('button', { name: 'もう一度試す' }).click();
+    await expect.poll(job.count).toBe(2);
+    job.setState('ready');
+    await expect(page.getByText(primer.summary_ja)).toBeVisible({ timeout: 15000 });
+    await page.reload();
+    await expect(page.getByText(primer.summary_ja)).toBeVisible();
+    expect(job.count()).toBe(2);
+    await fitsViewport(page);
+  });
+
+  test('read the topic, flow and first vocabulary, then open optional material', async ({ page }) => {
+    await useEpisode(page, 'ready');
+    await page.goto('/#/episodes/school');
+    const summary = page.getByText(primer.summary_ja, { exact: true });
+    const firstChapter = page.getByRole('listitem').filter({ hasText: primer.outline[0].title_ja });
+    const firstTerm = page.getByText(primer.vocabulary[0].term, { exact: true });
+    await expect(summary).toBeVisible();
+    await expect(firstChapter).toBeVisible();
+    await expect(firstTerm).toBeVisible();
+    const [topic, chapter, term] = await Promise.all([summary, firstChapter, firstTerm].map((entry) => entry.boundingBox()));
+    expect(chapter.y).toBeGreaterThan(topic.y);
+    expect(term.y).toBeGreaterThan(chapter.y);
+    const extra = page.getByText('consensus', { exact: true });
+    await expect(extra).toBeHidden();
+    await page.getByText('ほかの英語表現', { exact: true }).click();
+    await expect(extra).toBeVisible();
+    await fitsViewport(page);
+  });
+
+  test('keep the playback action focused while checking generation progress', async ({ page }) => {
+    await useEpisode(page, 'working');
+    await page.goto('/#/episodes/school');
+    const play = page.getByRole('button', { name: 'そのまま聴く' });
+    await play.focus();
+    const gate = Promise.withResolvers();
+    const pending = Promise.withResolvers();
+    await page.route('**/api/episodes/school', async (route) => {
+      pending.resolve();
+      await gate.promise;
+      await route.fallback();
+    });
+    await pending.promise;
+    try {
+      await expect(play).toBeFocused({ timeout: 500 });
+    } finally {
+      gate.resolve();
+    }
+    await expect(play).toBeFocused();
+  });
+});

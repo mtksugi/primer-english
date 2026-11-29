@@ -21,7 +21,7 @@ export function publicUrl(input, base) {
   return url.href;
 }
 
-export async function download(input, {limit, headers, format = 'text', fetcher = fetch} = {}) {
+export async function download(input, {limit, headers, format = 'text', fetcher = fetch, withHeaders = false} = {}) {
   let url = publicUrl(input);
   for (let i = 0; i <= 6; i++) {
     const response = await fetcher(url, {redirect:'manual', headers, signal:AbortSignal.timeout(50000)});
@@ -53,7 +53,8 @@ export async function download(input, {limit, headers, format = 'text', fetcher 
     const bytes = new Uint8Array(size);
     let offset = 0;
     for (const chunk of chunks) { bytes.set(chunk,offset); offset += chunk.length; }
-    return format === 'bytes' ? bytes : new TextDecoder().decode(bytes);
+    const data = format === 'bytes' ? bytes : new TextDecoder().decode(bytes);
+    return withHeaders ? {data,headers:response.headers,status:response.status} : data;
   }
   throw new RequestError('配信元の転送先を確認できませんでした。',502);
 }

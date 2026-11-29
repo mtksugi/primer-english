@@ -485,7 +485,7 @@ test('Phase 4 · open the PWA with an empty library at 320px', async ({ page }) 
 test('open review from all screens, including a scrolled list and a playing episode', async ({ page }) => {
   await useEpisode(page, 'ready');
   await useAudio(page);
-  await page.route('**/api/review?*', route => route.fulfill({ json: { episodes: [], hasNext: false } }));
+  await page.route('**/api/review?*', route => route.fulfill({ json: { episodes: [], next: null } }));
   const review = page.getByRole('navigation', { name: 'メインナビゲーション' })
     .getByRole('link', { name: '表現の復習' });
   for (const path of ['/', '/#/shows/bbc', '/#/episodes/school']) {
@@ -513,29 +513,59 @@ test('open review from all screens, including a scrolled list and a playing epis
   await fitsViewport(page);
 });
 
-test('review highlights across shows and return from an episode to the same page', async ({ page }) => {
+test('search one alphabetical index across batches, expand sources and return to filtered results', async ({ page }) => {
   await useEpisode(page, 'ready');
-  const group = { id: 'school', title: episodes[0].title, show_title: show.title,
-    expressions: [{ term: 'plant', meaning_ja: '植物' }] };
-  const second = { id: 'city', title: 'A greener city', show_title: 'Garden Notes',
-    expressions: [{ term: 'plant', meaning_ja: '植える' }] };
-  await page.route('**/api/review?*', route => {
-    const first = new URL(route.request().url()).searchParams.get('page') === '1';
-    return route.fulfill({ json: { episodes: first ? [second, group] : [group], hasNext: first } });
-  });
+  const first = { id: 'city', title: 'A greener city', show_title: 'Garden Notes',
+    expressions: [{ term: 'zebra', meaning_ja: 'シマウマ' }, { term: 'plant', meaning_ja: '植える' }] };
+  const next = { id: 'school', title: episodes[0].title, show_title: show.title,
+    expressions: [{ term: 'Plant', meaning_ja: '植物' }, { term: 'acorn', meaning_ja: 'どんぐり' }] };
+  await page.route('**/api/review?*', route => route.fulfill({ json:
+    new URL(route.request().url()).searchParams.get('after') === ''
+      ? { episodes: [first], next: 'cursor' } : { episodes: [next], next: null }
+  }));
   await page.goto('/');
   await page.getByRole('link', { name: '表現の復習' }).click();
-  await expect(page.getByText('plant', { exact: true })).toHaveCount(2);
-  for (const [title, meaning] of [[second.title, '植える'], [group.title, '植物']])
-    await expect(page.locator('section').filter({ has: page.getByRole('link', { name: title }) })).toContainText(meaning);
+  const terms = page.locator('.review-index strong');
+  await expect(terms).toHaveText(['acorn', 'plant', 'zebra']);
+  const search = page.getByRole('searchbox', { name: '表現を検索' });
+  await search.fill('植物');
+  await expect(terms).toHaveText(['plant']);
+  await search.fill('  pLaN ');
+  await expect(terms).toHaveText(['plant']);
+  await page.locator('.expression-sources summary').click();
+  for (const title of [first.title, next.title]) await expect(page.locator('.source-list a').filter({ hasText: title })).toBeVisible();
   await fitsViewport(page);
-  await page.getByRole('link', { name: '次のページ' }).click();
-  await page.getByRole('link', { name: group.title }).click();
+  await page.locator('.source-list a').filter({ hasText: next.title }).click();
   await expect(page.getByText(primer.summary_ja)).toBeVisible();
   await page.getByRole('main').getByRole('link', { name: /表現の復習/ }).click();
-  await expect(page).toHaveURL(/#\/review\/2$/);
-  await page.getByRole('link', { name: '前のページ' }).click();
-  await expect(page.getByText('plant', { exact: true })).toHaveCount(2);
+  await expect(search).toHaveValue('  pLaN ');
+  await expect(page.locator('.source-list a').filter({ hasText: next.title })).toBeVisible();
+  await search.fill('no matching phrase');
+  await expect(page.getByText('一致する表現がありません。')).toBeVisible();
+  await search.fill('');
+  await expect(terms).toHaveText(['acorn', 'plant', 'zebra']);
+});
+
+test('return to a source below the first forty results in a filtered list', async ({ page }) => {
+  await useEpisode(page, 'ready');
+  const expressions = Array.from({ length: 45 }, (_, index) => ({
+    term: 'word ' + String(index).padStart(2, '0'), meaning_ja: '単語',
+  }));
+  await page.route('**/api/review?*', route => route.fulfill({ json: {
+    episodes: [{ ...episodes[0], expressions }], next: null,
+  } }));
+  await page.goto('/#/review/2');
+  const search = page.getByRole('searchbox');
+  await search.fill('word');
+  await page.getByRole('button', { name: 'さらに表示' }).click();
+  const row = page.locator('.expression-row').filter({ has: page.getByText('word 44', { exact: true }) });
+  await row.locator('summary').click();
+  await row.getByRole('link').click();
+  await expect(page.getByText(primer.summary_ja)).toBeVisible();
+  await page.goBack();
+  await expect(search).toHaveValue('word');
+  await expect(row.getByRole('link')).toBeFocused();
+  await expect(row.getByRole('link')).toBeInViewport();
 });
 
 test('review can recover from a connection error and explains an empty collection', async ({ page }) => {
@@ -545,7 +575,7 @@ test('review can recover from a connection error and explains an empty collectio
       fails = false;
       return route.fulfill({ status: 503, json: { error: '接続を確認してください。' } });
     }
-    return route.fulfill({ json: { episodes: [], hasNext: false } });
+    return route.fulfill({ json: { episodes: [], next: null } });
   });
   await page.goto('/#/review');
   await expect(page.getByRole('alert')).toBeVisible();
@@ -598,7 +628,7 @@ test('review pronunciation pauses a playing podcast in place and leaves the sour
   await useAudio(page);
   await page.route('**/api/review?*', route => route.fulfill({ json: {
     episodes: [{ ...episodes[0], expressions: [{ term: 'blanket ban', meaning_ja: '一律禁止' }] }],
-    hasNext: false,
+    next: null,
   } }));
   await page.goto('/#/episodes/school');
   await page.getByRole('button', { name: '再生する' }).click();
@@ -612,7 +642,8 @@ test('review pronunciation pauses a playing podcast in place and leaves the sour
   expect(position).toBeGreaterThan(0);
   expect(await media.evaluate(m => m.paused)).toBe(true);
   expect(await page.evaluate(() => window.pronunciations[0].text)).toBe('blanket ban');
-  await page.getByRole('link', { name: episodes[0].title, exact: true }).click();
+  await page.locator('.expression-sources summary').click();
+  await page.locator('.source-list a').filter({ hasText: episodes[0].title }).click();
   await expect(page.getByText(primer.summary_ja)).toBeVisible();
   expect(await media.evaluate(m => m.currentTime)).toBe(position);
 });

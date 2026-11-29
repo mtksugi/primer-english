@@ -161,15 +161,24 @@ export async function episodePage(db, id) {
 }
 
 // Only fetch transcript segments referenced by vocabulary, even for long episodes.
-export async function reviewPage(db, page) {
+export async function reviewPage(db, page, after = null) {
   const size = 10;
   if (!/^[1-9]\d{0,6}$/.test(page))
     throw new RequestError('復習のページ番号が正しくありません。', 400);
+  // A stable ID cursor lets the alphabetical index collect the whole library
+  // without skipping other episodes if a ready primer changes between requests.
+  const byId = after !== null;
+  if (byId && after !== '' && !/^[a-f0-9]{32}$/.test(after))
+    throw new RequestError('復習の続きが見つかりません。', 400);
+  const window = byId
+    ? 'AND id > ? ORDER BY id LIMIT ?'
+    : 'ORDER BY published DESC, id LIMIT ? OFFSET ?';
+  const bounds = byId ? [after, size + 1] : [size + 1, (Number(page) - 1) * size];
   const { results } = await db.prepare(`
     WITH page AS MATERIALIZED (
       SELECT id, published FROM episodes
       WHERE status='ready' AND primer IS NOT NULL
-      ORDER BY published DESC, id LIMIT ? OFFSET ?
+      ${window}
     )
     SELECT p.id, p.title, s.title AS show_title, p.primer->'$.vocabulary' AS vocabulary,
       (SELECT json_group_array(json(seg.value)) FROM json_each(p.segments) seg
@@ -177,13 +186,14 @@ export async function reviewPage(db, page) {
          (SELECT word.value->>'$.start_sec' FROM json_each(p.primer,'$.vocabulary') word)
       ) AS sources
     FROM page JOIN episodes p ON p.id=page.id JOIN shows s ON s.id=p.show_id
-    ORDER BY page.published DESC, page.id
-  `).bind(size + 1, (Number(page) - 1) * size).all();
+    ORDER BY ${byId ? 'page.id' : 'page.published DESC, page.id'}
+  `).bind(...bounds).all();
   const episodes = results.slice(0, size).map(({ vocabulary, sources, ...episode }) => ({
     ...episode,
     expressions: audibleExpressions(JSON.parse(vocabulary) ?? [], JSON.parse(sources))
       .slice(0, highlightedLimit)
       .map(({ term, meaning_ja }) => ({ term, meaning_ja })),
   })).filter(e => e.expressions.length);
+  if (byId) return { episodes, next: results.length > size ? results[size - 1].id : null };
   return { episodes, hasNext: results.length > size };
 }

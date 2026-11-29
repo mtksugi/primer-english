@@ -7,18 +7,19 @@ import {
   startPlayer,
 } from './player.js';
 import { episodeView } from './episode.js';
-import { reviewView, reviewPath } from './review.js';
+import { loadExpressions } from './expression-index.js';
+import { reviewView } from './review.js';
 import { enablePronunciation } from './pronunciation.js';
 
 const stopPronunciation = enablePronunciation(app, document.querySelector('#media'));
 let generation = 0;
 let poll;
-async function route() {
+async function route({ returnSourceId } = {}) {
   stopPronunciation();
   clearTimeout(poll);
   leavePlayer();
   const current = ++generation;
-  const [, area, id, source, sourcePage] = location.hash.slice(1).split('/');
+  const [, area, id, source] = location.hash.slice(1).split('/');
   const reviewLink = document.querySelector('.review-link');
   if (area === 'review') reviewLink.setAttribute('aria-current', 'location');
   else reviewLink.removeAttribute('aria-current');
@@ -28,9 +29,8 @@ async function route() {
       const data = await request('shows');
       if (current === generation) library(data);
     } else if (area === 'review') {
-      const page = id ?? '1';
-      const data = await request('review?page=' + encodeURIComponent(page));
-      if (current === generation) reviewView(data, Number(page));
+      const expressions = await loadExpressions(request, () => current === generation);
+      if (current === generation) reviewView(expressions, returnSourceId);
     } else if (area === 'shows') {
       const data = await request('shows/' + encodeURIComponent(id));
       if (current === generation) showLibrary(data, route);
@@ -42,8 +42,7 @@ async function route() {
             leavePlayer();
             playerView(latest);
           } else {
-            const fromReview = source === 'review' && /^[1-9]\d{0,6}$/.test(sourcePage);
-            episodeView(latest, route, startPlayer, fromReview && reviewPath(Number(sourcePage)));
+            episodeView(latest, route, startPlayer, source === 'review' && 'review');
           }
           if (latest.episode.status === 'working')
             poll = setTimeout(check, 3000);
@@ -90,8 +89,9 @@ async function route() {
     app.querySelector('#retry').onclick = route;
   }
 }
-window.addEventListener('hashchange', () => {
-  route();
+window.addEventListener('hashchange', event => {
+  const [, area, episodeId, source] = new URL(event.oldURL).hash.slice(1).split('/');
+  route({ returnSourceId: area === 'episodes' && source === 'review' ? episodeId : null });
   window.scrollTo(0, 0);
   app.focus({ preventScroll: true });
 });

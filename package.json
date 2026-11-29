@@ -1,0 +1,22 @@
+{
+  "name": "primer-english",
+  "private": true,
+  "type": "module",
+  "engines": {
+    "node": ">=24"
+  },
+  "scripts": {
+    "dev": "wrangler dev --var LOCAL_DEV:yes",
+    "test": "node --test tests/*.test.js",
+    "deploy": "wrangler deploy",
+    "test:ui": "playwright test"
+  },
+  "dependencies": {
+    "fast-xml-parser": "^5.5.0",
+    "jose": "^6.1.0"
+  },
+  "devDependencies": {
+    "wrangler": "4.118.0",
+    "@playwright/test": "^1.55.0"
+  }
+}

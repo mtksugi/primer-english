@@ -1,0 +1,27 @@
+{
+  "name": "primer-english",
+  "main": "worker/index.js",
+  "compatibility_date": "2026-08-01",
+  "workers_dev": true,
+  "preview_urls": false,
+  "assets": {
+    "directory": "./web",
+    "binding": "ASSETS",
+    "run_worker_first": true
+  },
+  "d1_databases": [
+    {
+      "binding": "DB",
+      "database_name": "primer-english",
+      "database_id": "6db529d5-0a3a-4fa8-aab6-96f8d988b758"
+    }
+  ],
+  "ai": {
+    "binding": "AI"
+  },
+  "vars": {
+    "TEAM_DOMAIN": "https://mtk11.cloudflareaccess.com",
+    "OPENAI_MODEL": "gpt-6.2-sol",
+    "POLICY_AUD": "04fa962509bb4e08ed191db64177752505421ba3051696086d606faf2e3a0ac3"
+  }
+}

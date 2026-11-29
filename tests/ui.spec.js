@@ -205,3 +205,82 @@ test.describe('Phase 2 · preparing to listen', () => {
     await expect(play).toBeFocused();
   });
 });
+
+// A real, seekable mono PCM fixture exercises play, pause and seeking in both browser engines.
+function silentWav(seconds) {
+  const rate = 8000;
+  const size = seconds * rate * 2;
+  const bytes = Buffer.alloc(size + 44);
+  bytes.write('RIFF', 0); bytes.writeUInt32LE(size + 36, 4); bytes.write('WAVEfmt ', 8);
+  bytes.writeUInt32LE(16, 16); bytes.writeUInt16LE(1, 20); bytes.writeUInt16LE(1, 22);
+  bytes.writeUInt32LE(rate, 24); bytes.writeUInt32LE(2 * rate, 28);
+  bytes.writeUInt16LE(2, 32); bytes.writeUInt16LE(16, 34);
+  bytes.write('data', 36); bytes.writeUInt32LE(size, 40);
+  return bytes;
+}
+
+async function useAudio(page) {
+  const body = silentWav(45);
+  await page.route('**/fixture.wav', async (route) => {
+    const range = /^bytes=(\d+)-(\d*)$/.exec(route.request().headers()['range'] ?? '');
+    if (!range) return route.fulfill({ contentType: 'audio/wav', headers: { 'accept-ranges': 'bytes' }, body });
+    const start = Number(range[1]);
+    const end = Math.min(range[2] ? Number(range[2]) : body.length - 1, body.length - 1);
+    return route.fulfill({
+      status: 206,
+      contentType: 'audio/wav',
+      headers: { 'accept-ranges': 'bytes', 'content-range': `bytes ${start}-${end}/${body.length}` },
+      body: body.subarray(start, end + 1),
+    });
+  });
+}
+test.describe('Phase 3 · listening to an episode', () => {
+  test('receive new study material while playback continues', async ({ page }) => {
+    const job = await useEpisode(page, 'working');
+    await useAudio(page);
+    await page.goto('/#/episodes/school');
+    await page.getByRole('button', { name: 'そのまま聴く' }).click();
+    const media = page.locator('#media');
+    await expect.poll(() => media.evaluate((m) => !m.paused && m.currentTime > 0)).toBe(true);
+    await expect(page.getByText('文字起こし', { exact: true })).toHaveCount(0);
+    await page.waitForURL('**/#/play/school');
+    await expect(page.getByRole('button', { name: '一時停止' })).toBeVisible();
+    job.setState('ready');
+    await expect(page.getByText('文字起こし', { exact: true })).toBeVisible({ timeout: 10000 });
+    await expect.poll(() => media.evaluate((m) => !m.paused && m.currentTime > 1)).toBe(true);
+  });
+
+  test('play, pause, change speed and find a vocabulary occurrence in the transcript', async ({ page }) => {
+    await useEpisode(page, 'ready');
+    await useAudio(page);
+    await page.goto('/#/episodes/school');
+    await page.getByText('再生する', { exact: true }).click();
+    const media = page.locator('#media');
+    await expect.poll(() => media.evaluate((m) => !m.paused && m.currentTime > 0)).toBe(true);
+    await page.getByRole('button', { name: '一時停止' }).click();
+    await expect.poll(() => media.evaluate((m) => m.paused)).toBe(true);
+    await expect(page.getByText(segments[2].text, { exact: true })).toBeHidden();
+    await page.getByText('文字起こし', { exact: true }).click();
+    await expect(page.getByText(segments[2].text, { exact: true })).toBeVisible();
+    const speed = page.getByRole('combobox', { name: '再生速度' });
+    const speedLabel = speed.locator('..');
+    expect((await speedLabel.boundingBox()).height).toBeGreaterThanOrEqual(44);
+    await speed.selectOption('0.8');
+    await expect.poll(() => media.evaluate((m) => m.playbackRate)).toBe(0.8);
+    await page.getByRole('button', { name: /blanket ban/ }).click();
+    await expect.poll(() => media.evaluate((m) => m.currentTime)).toBeGreaterThanOrEqual(21.8);
+    await expect(page.getByText(/今ここ.*授業と家庭の違い/)).toBeVisible();
+    await expect(page.locator('[aria-current="time"]')).toContainText(segments[2].text);
+    await page.getByRole('button', { name: /10秒戻/ }).click();
+    await expect.poll(() => media.evaluate((m) => m.currentTime)).toBeLessThan(15);
+    await page.getByRole('button', { name: /30秒進/ }).click();
+    await expect.poll(() => media.evaluate((m) => m.currentTime)).toBeGreaterThan(40);
+    await fitsViewport(page);
+    await page.getByRole('link', {name: 'エピソードに戻る', exact: false}).click();
+    await expect(page.getByText(primer.summary_ja)).toBeVisible();
+    await expect.poll(() => media.evaluate((m) => !m.paused)).toBe(true);
+    await page.getByRole('link', {name: /プレーヤーに戻る/}).click();
+    await expect(page.getByRole('button', {name: '一時停止'})).toBeVisible();
+    await expect.poll(() => media.evaluate((m) => m.currentTime)).toBeGreaterThan(40);
+  });
+});

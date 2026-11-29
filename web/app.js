@@ -1,10 +1,12 @@
 import {app,esc,request,back,button} from './view.js';
 import {library,showLibrary} from './library.js';
+import {currentPlayback,leavePlayer,playerView,startPlayer} from './player.js';
 import {episodeView} from './episode.js';
 let generation=0;
 let poll;
 async function route() {
   clearTimeout(poll);
+  leavePlayer();
   const current=++generation;
   const [,area,id]=location.hash.slice(1).split('/');
   app.innerHTML='<p role="status">読み込み中…</p>';
@@ -15,11 +17,14 @@ async function route() {
     } else if(area==='shows') {
       const data=await request('shows/'+encodeURIComponent(id));
       if(current===generation) showLibrary(data,route);
-    } else if(area==='episodes') {
+    } else if(area==='episodes' || area==='play') {
       const data=await request('episodes/'+encodeURIComponent(id));
       if(current===generation) {
         function renderEpisode(latest) {
-          episodeView(latest,route,e=>{location.hash='/play/'+e.id;});
+          if(area==='play') {
+            leavePlayer();
+            playerView(latest);
+          } else episodeView(latest,route,startPlayer);
           if(latest.episode.status==='working') poll=setTimeout(check,3000);
         }
         async function check() {
@@ -37,6 +42,10 @@ async function route() {
         renderEpisode(data);
       }
     } else throw new Error('ページが見つかりません。');
+    if(current===generation && area!=='play' && currentPlayback()) {
+      const now=currentPlayback();
+      app.insertAdjacentHTML('beforeend','<a class="back-link" href="#/play/'+esc(now.id)+'">プレーヤーに戻る · '+esc(now.title)+'</a>');
+    }
     if(current===generation) document.title=(app.querySelector('h1')?.textContent || '番組')+' · Primer English';
   } catch(error) {
     if(current!==generation)return;

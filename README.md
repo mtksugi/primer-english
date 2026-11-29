@@ -46,4 +46,4 @@ npm run deploy
 
 別アカウントで運用する場合は専用D1を作成し、Wrangler設定のD1 ID、チームドメイン、Access AUDをその環境に合わせます。Workerの全トラフィックに本人のみを許可するAccessポリシーを適用し、Worker Secretに `OPENAI_API_KEY` を登録します。
 
-[製品仕様](SPEC.md)・[各フェーズのコード・UIレビューのルール](CONTRIBUTING.md)・[検証結果](docs/reviews.md)
+[製品仕様](SPEC.md)・[UI設計指針](docs/ui-design.md)・[変更管理と各フェーズのレビュー](CONTRIBUTING.md)・[検証結果](docs/reviews.md)

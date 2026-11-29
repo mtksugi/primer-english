@@ -222,7 +222,14 @@ details[open] { padding-bottom: .65rem; }
 .player .current { display: inline-block; border-radius: .4rem; padding: .25rem .55rem; }
 #feedback:empty { display: none; }
 
-.review-group h2 a { display: inline-flex; align-items: center; min-height: 44px; font-family: var(--serif); }
+.review-index { padding-inline: clamp(1rem, 3vw, 1.65rem); }
+.review-index strong { font: 650 1.18rem/1.45 var(--serif); }
+.review-index .expression-sources { grid-column: 1 / -1; padding: 0; }
+.expression-sources summary { width: fit-content; min-width: 44px; font-size: .9rem; }
+.source-list { list-style: none; padding: 0; }
+.source-list a { display: inline-flex; flex-direction: column; justify-content: center; min-height: 44px; }
+.source-list small { color: var(--muted); }
+.sr-only { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
 
 .expression-row {
   display: grid;

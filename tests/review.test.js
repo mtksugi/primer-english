@@ -58,3 +58,18 @@ test('review pagination is bounded and stable for episodes sharing a date', asyn
   for (const invalid of ['0', '-1', '2.1', 'abc', '99999999'])
     await assert.rejects(reviewPage(db, invalid), { status: 400 });
 });
+
+test('index cursor continues past hidden rows without skipping an episode after invalidation', async () => {
+  const { db, add } = await library();
+  const id = n => n.toString(16).padStart(32, '0');
+  for (let i = 1; i <= 12; i++) await add(id(i), 'garden', 'ready', '');
+  await db.prepare("UPDATE episodes SET primer='{}' WHERE id=?").bind(id(10)).run();
+  const first = await reviewPage(db, '1', '');
+  assert.equal(first.next, id(10));
+  assert.equal(first.episodes.length, 9);
+  await db.prepare("UPDATE episodes SET status='new' WHERE id=?").bind(id(1)).run();
+  const second = await reviewPage(db, '1', first.next);
+  assert.equal(second.next, null);
+  assert.deepEqual(second.episodes.map(e => e.id), [id(11), id(12)]);
+  await assert.rejects(reviewPage(db, '1', 'invalid cursor'), { status: 400 });
+});

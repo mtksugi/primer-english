@@ -19,7 +19,7 @@ export async function api(request, env) {
   if (!post && request.method !== 'GET')
     throw new RequestError('未対応の操作です。', 405);
   if (resource === 'review' && !id && !action && !post)
-    return reviewPage(env.DB, url.searchParams.get('page') ?? '1');
+    return reviewPage(env.DB, url.searchParams.get('page') ?? '1', url.searchParams.get('after'));
   if (resource === 'shows') {
     if (!id) {
       if (post) return syncFeed(env.DB, (await request.json()).url);

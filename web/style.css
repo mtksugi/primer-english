@@ -171,6 +171,14 @@ label.field, .field label { display: block; font-weight: 650; }
 .row-title, .row-body > * { display: block; }
 .row-title { font-size: 1.13rem; font-weight: 650; letter-spacing: -.015em; line-height: 1.4; }
 .row-body > * + * { margin-top: .24rem; }
+.row-body .row-meta { display: flex; flex-wrap: wrap; align-items: center; gap: .25rem .6rem; }
+.row-badge {
+  padding: .08rem .5rem;
+  border-radius: .35rem;
+  background: var(--accent-soft);
+  color: var(--accent-strong);
+  font-weight: 750;
+}
 .row-body .description {
   display: -webkit-box;
   -webkit-box-orient: vertical;
@@ -186,7 +194,7 @@ label.field, .field label { display: block; font-weight: 650; }
 details { margin-block: .6rem; border-block-start: 1px solid var(--line); }
 summary { min-height: 44px; padding-block: .65rem; color: var(--accent); font-weight: 650; }
 details[open] { padding-bottom: .65rem; }
-.current, [aria-current="time"] { background: var(--accent-soft); color: var(--accent-strong); }
+[aria-current="time"] { background: var(--accent-soft); color: var(--accent-strong); }
 .notice, .error, [role="alert"] {
   padding: .8rem 1rem;
   border: 1px solid #cbd6f5;
@@ -242,7 +250,8 @@ details[open] { padding-bottom: .65rem; }
   overscroll-behavior-y: contain;
 }
 .transcript-list > li { padding-inline: .65rem; }
-.player .current { display: inline-block; border-radius: .4rem; padding: .25rem .55rem; }
+#chapter dt { color: var(--muted); font-size: .84rem; }
+#chapter dd { margin: 0; font-weight: 650; }
 #feedback:empty { display: none; }
 
 .review-index { padding-inline: clamp(1rem, 3vw, 1.65rem); }

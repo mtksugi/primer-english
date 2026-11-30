@@ -93,6 +93,26 @@ async function fitsViewport(page) {
 }
 
 test.describe('Phase 1 · choosing an episode', () => {
+  test('recognize an available primer while browsing and searching a mixed list', async ({ page }) => {
+    await useEpisode(page, 'ready');
+    const mixed = ['ready', 'working', 'failed', 'new'].map((status, i) => ({
+      ...episodes[i], status, published: null, duration: null,
+    }));
+    await page.route('**/api/shows/bbc', route => route.fulfill({ json: { show, episodes: mixed } }));
+    await page.goto('/');
+    await page.getByRole('link', { name: /6 Minute English/ }).click();
+    const badge = page.getByText('予習あり', { exact: true });
+    const ready = page.getByRole('link', { name: /Is technology.*予習あり/ });
+    await expect(badge).toHaveCount(1);
+    await expect(ready).toBeVisible();
+    await page.getByRole('searchbox').fill('Archive');
+    await expect(badge).toHaveCount(0);
+    await page.getByRole('searchbox').fill('');
+    await ready.focus();
+    await ready.press('Enter');
+    await expect(page.getByText(primer.summary_ja)).toBeVisible();
+  });
+
   test('browse past episodes, search by English title and clear the search', async ({
     page,
   }) => {
@@ -381,6 +401,7 @@ test.describe('Phase 3 · listening to an episode', () => {
       .poll(() => media.evaluate((m) => !m.paused && m.currentTime > 0))
       .toBe(true);
     await expect(page.getByText('文字起こし', { exact: true })).toHaveCount(0);
+    await expect(page.getByText('今の話題')).toBeHidden();
     await page.waitForURL('**/#/play/school');
     await expect(page.getByRole('button', { name: '一時停止' })).toBeVisible();
     job.setState('ready');
@@ -405,6 +426,9 @@ test.describe('Phase 3 · listening to an episode', () => {
       .toBe(true);
     await page.getByRole('button', { name: '一時停止' }).click();
     await expect.poll(() => media.evaluate((m) => m.paused)).toBe(true);
+    const topic = page.locator('#chapter');
+    await expect(topic.getByRole('term')).toHaveText('今の話題');
+    await expect(topic.getByRole('definition')).toHaveText(primer.outline[0].title_ja);
     await expect(
       page.getByText(segments[2].text, { exact: true }),
     ).toBeHidden();
@@ -421,7 +445,7 @@ test.describe('Phase 3 · listening to an episode', () => {
     await expect
       .poll(() => media.evaluate((m) => m.currentTime))
       .toBeGreaterThanOrEqual(21.8);
-    await expect(page.getByText(/今ここ.*授業と家庭の違い/)).toBeVisible();
+    await expect(topic.getByRole('definition')).toHaveText(primer.outline[1].title_ja);
     await expect(page.locator('[aria-current="time"]')).toContainText(
       segments[2].text,
     );
@@ -429,6 +453,7 @@ test.describe('Phase 3 · listening to an episode', () => {
     await expect
       .poll(() => media.evaluate((m) => m.currentTime))
       .toBeLessThan(15);
+    await expect(topic.getByRole('definition')).toHaveText(primer.outline[0].title_ja);
     await page.getByRole('button', { name: /10秒進/ }).click();
     await expect
       .poll(() => media.evaluate((m) => m.currentTime))

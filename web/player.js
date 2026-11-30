@@ -91,7 +91,7 @@ export function playerView({ episode: e, primer, segments }) {
   app.innerHTML =
     back('episodes/' + e.id, 'エピソードに戻る') +
     heading(e.title, e.show_title, true) +
-    '<section class="player"><p class="current" id="chapter" hidden></p>' +
+    '<section class="player"><dl id="chapter" hidden><dt>今の話題</dt><dd></dd></dl>' +
     '<label class="field">再生位置<input id="seek" type="range" min="0" step="0.1" value="0"></label>' +
     '<div class="toolbar"><p class="time" id="progress"></p>' +
     button('restart', '最初に戻る', 'quiet') + '</div>' +
@@ -145,6 +145,7 @@ export function playerView({ episode: e, primer, segments }) {
     toggle = find('toggle'),
     progress = find('progress'),
     chapter = find('chapter'),
+    chapterTitle = chapter.querySelector('dd'),
     feedback = find('feedback');
   const entries = app.querySelectorAll('[data-segment]');
   let selected = -1;
@@ -174,7 +175,8 @@ export function playerView({ episode: e, primer, segments }) {
     toggle.textContent = media.paused ? '再生' : '一時停止';
     const here = outline.findLast((o) => o.start_sec <= t);
     chapter.hidden = !here;
-    if (here) chapter.textContent = '今ここ　' + here.title_ja;
+    if (here && chapterTitle.textContent !== here.title_ja)
+      chapterTitle.textContent = here.title_ja;
     const index = segments.findLastIndex((s) => s.start <= t && s.end > t);
     const changed = index !== selected;
     if (changed) {

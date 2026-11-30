@@ -1,5 +1,4 @@
 import { WorkflowEntrypoint } from 'cloudflare:workers';
-import { episodeAudio } from './lesson-audio.js';
 import { download } from './net.js';
 import { parseTranscript, audioPart } from './transcript.js';
 import { makePrimer } from './primer.js';
@@ -31,11 +30,10 @@ export class PrepareEpisode extends WorkflowEntrypoint {
         async () => {
           const ep = await current();
           if (!ep) return { stale: true };
-          const audio = await episodeAudio(db, ep, { preparing: true });
           return {
             cached: !!ep.segments,
-            audio_url: audio,
-            transcript_url: audio === ep.audio_url ? ep.transcript_url : null,
+            audio_url: ep.audio_url,
+            transcript_url: ep.transcript_url,
             duration: ep.duration,
           };
         },

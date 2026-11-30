@@ -43,7 +43,6 @@ export async function download(
     format = 'text',
     fetcher = fetch,
     withHeaders = false,
-    optional = false,
   } = {},
 ) {
   let url = publicUrl(input);
@@ -60,19 +59,11 @@ export async function download(
       url = publicUrl(location, url);
       continue;
     }
-    if (optional && [404, 410].includes(response.status)) {
-      await response.body?.cancel();
-      return null;
-    }
     if (!response.ok)
       throw new RequestError(
         '配信元から取得できませんでした（HTTP ' + response.status + '）。',
         502,
       );
-    if (format === 'headers') {
-      await response.body?.cancel();
-      return response.headers;
-    }
     if (Number(response.headers.get('content-length')) > limit) {
       await response.body?.cancel();
       throw new RequestError(

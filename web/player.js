@@ -5,6 +5,7 @@ let active = null;
 let dispose = () => {};
 let playError = '';
 let speed = Number(localStorage.getItem('primer-speed') || 1);
+const skipSeconds = 10;
 const speeds = [0.7, 0.8, 0.9, 1, 1.2];
 if (!speeds.includes(speed)) speed = 1;
 
@@ -30,6 +31,7 @@ function load(e) {
 async function play() {
   playError = '';
   try {
+    if (media.ended || media.currentTime === media.duration) seek(0);
     await media.play();
   } catch (error) {
     if (error.name === 'AbortError') return;
@@ -48,8 +50,14 @@ function seek(target) {
     ? media.duration
     : active?.duration;
   const next = Math.max(0, duration ? Math.min(target, duration) : target);
-  if (Number.isFinite(next)) media.currentTime = next;
+  if (!Number.isFinite(next)) return;
+  // WebKit can leave a seek to the endpoint marked as playing.
+  if (next === media.duration && !media.paused) media.pause();
+  media.currentTime = next;
 }
+const rewind = () => seek(media.currentTime - skipSeconds);
+const forward = () => seek(media.currentTime + skipSeconds);
+
 if (navigator.mediaSession) {
   for (const event of ['play', 'pause', 'ended']) {
     media.addEventListener(event, () => {
@@ -61,8 +69,8 @@ if (navigator.mediaSession) {
   const handlers = {
     play,
     pause: () => media.pause(),
-    seekbackward: () => seek(media.currentTime - 10),
-    seekforward: () => seek(media.currentTime + 30),
+    seekbackward: rewind,
+    seekforward: forward,
     seekto: (details) => seek(details.seekTime),
   };
   for (const [name, handler] of Object.entries(handlers)) {
@@ -84,20 +92,17 @@ export function playerView({ episode: e, primer, segments }) {
     back('episodes/' + e.id, 'エピソードに戻る') +
     heading(e.title, e.show_title, true) +
     '<section class="player"><p class="current" id="chapter" hidden></p>' +
-    '<label class="field">再生位置<input id="seek" type="range" min="0" step="0.1" value="0"></label><p class="time" id="progress"></p>' +
-    '<div class="controls">' +
-    button('rewind', '10秒戻る') +
-    button('toggle', '再生', 'primary') +
-    button('forward', '30秒進む') +
-    '</div>' +
+    '<label class="field">再生位置<input id="seek" type="range" min="0" step="0.1" value="0"></label>' +
+    '<div class="toolbar"><p class="time" id="progress"></p>' +
+    button('restart', '最初に戻る', 'quiet') + '</div>' +
     '<label class="field">再生速度<select id="speed">' +
     speeds
       .map((s) => '<option value="' + s + '">' + s.toFixed(1) + '倍</option>')
       .join('') +
     '</select></label>' +
-    '<p role="status" id="feedback"></p></section>' +
+    '<p role="status" id="feedback"></p><div class="transcript-reader">' +
     (segments.length
-      ? '<details id="transcript"><summary>文字起こし</summary><ol class="transcript-list">' +
+      ? '<details id="transcript"><summary>文字起こし</summary><ol class="transcript-list" tabindex="0" aria-label="時刻付きの文字起こし">' +
         segments
           .map(
             (s, i) =>
@@ -112,6 +117,11 @@ export function playerView({ episode: e, primer, segments }) {
           .join('') +
         '</ol></details>'
       : '') +
+    '<div class="controls" role="group" aria-label="再生操作">' +
+    button('rewind', skipSeconds + '秒戻る') +
+    button('toggle', '再生', 'primary') +
+    button('forward', skipSeconds + '秒進む') +
+    '</div></div></section>' +
     (vocabulary.length
       ? '<section><h2>英語表現</h2><ul class="vocab-list">' +
         vocabulary
@@ -138,7 +148,19 @@ export function playerView({ episode: e, primer, segments }) {
     feedback = find('feedback');
   const entries = app.querySelectorAll('[data-segment]');
   let selected = -1;
-  function update() {
+  const transcript = find('transcript');
+  const list = transcript?.querySelector('.transcript-list');
+  function followCurrent() {
+    const row = entries[selected];
+    if (!transcript?.open || !row) return;
+    const pane = list.getBoundingClientRect();
+    const line = row.getBoundingClientRect();
+    if (line.top < pane.top || line.bottom > pane.bottom) {
+      // Scroll only the transcript, leaving the controls and page focus in place.
+      list.scrollTop += line.top - pane.top - Math.max(0, (list.clientHeight - line.height) / 2);
+    }
+  }
+  function update(event) {
     const t = media.currentTime;
     const duration = Number.isFinite(media.duration)
       ? media.duration
@@ -154,11 +176,14 @@ export function playerView({ episode: e, primer, segments }) {
     chapter.hidden = !here;
     if (here) chapter.textContent = '今ここ　' + here.title_ja;
     const index = segments.findLastIndex((s) => s.start <= t && s.end > t);
-    if (index !== selected) {
+    const changed = index !== selected;
+    if (changed) {
       entries[selected]?.removeAttribute('aria-current');
       entries[index]?.setAttribute('aria-current', 'time');
       selected = index;
     }
+    if ((changed && !media.paused) || event?.type === 'seeked' || event?.type === 'play')
+      followCurrent();
     feedback.textContent = media.error
       ? '音声を読み込めませんでした。通信を確認して再生を押してください。'
       : playError;
@@ -183,8 +208,15 @@ export function playerView({ episode: e, primer, segments }) {
       void play();
     } else media.pause();
   };
-  find('rewind').onclick = () => seek(media.currentTime - 10);
-  find('forward').onclick = () => seek(media.currentTime + 30);
+  find('restart').onclick = () => seek(0);
+  find('rewind').onclick = rewind;
+  find('forward').onclick = forward;
+  if (transcript) transcript.ontoggle = () => {
+    if (transcript.open) {
+      followCurrent();
+      transcript.parentElement.scrollIntoView({ block: 'nearest' });
+    }
+  };
   slider.oninput = () => seek(Number(slider.value));
   const rate = find('speed');
   rate.value = String(speed);

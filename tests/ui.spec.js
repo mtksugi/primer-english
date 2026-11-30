@@ -429,10 +429,10 @@ test.describe('Phase 3 · listening to an episode', () => {
     await expect
       .poll(() => media.evaluate((m) => m.currentTime))
       .toBeLessThan(15);
-    await page.getByRole('button', { name: /30秒進/ }).click();
+    await page.getByRole('button', { name: /10秒進/ }).click();
     await expect
       .poll(() => media.evaluate((m) => m.currentTime))
-      .toBeGreaterThan(40);
+      .toBeGreaterThan(21.8);
     await fitsViewport(page);
     await page
       .getByRole('link', { name: 'エピソードに戻る', exact: false })
@@ -443,8 +443,99 @@ test.describe('Phase 3 · listening to an episode', () => {
     await expect(page.getByRole('button', { name: '一時停止' })).toBeVisible();
     await expect
       .poll(() => media.evaluate((m) => m.currentTime))
-      .toBeGreaterThan(40);
+      .toBeGreaterThan(21.8);
   });
+});
+
+test('follow the active transcript inside its pane and keep transport controls within reach', async ({ page }) => {
+  await useEpisode(page, 'ready');
+  await useAudio(page);
+  const captions = Array.from({ length: 45 }, (_, i) => ({
+    start: i, end: i + 1, text: 'Line ' + i + '. A conversation about working in the city.',
+  }));
+  await page.route('**/api/episodes/school', route => route.fulfill({ json: {
+    episode: { ...episodes[0], status: 'ready' }, primer, segments: captions,
+  } }));
+  await page.goto('/#/episodes/school');
+  await page.getByRole('button', { name: '再生する' }).click();
+  const media = page.locator('#media');
+  const transcript = page.locator('#transcript');
+  const list = transcript.getByRole('list');
+  const toggle = page.locator('#toggle');
+  const rewind = page.getByRole('button', { name: '10秒戻る' });
+  const forward = page.getByRole('button', { name: '10秒進む' });
+  const restart = page.getByRole('button', { name: '最初に戻る' });
+  const position = () => media.evaluate(m => m.currentTime);
+  await expect(toggle).toHaveText('一時停止');
+  await toggle.click();
+  await restart.click();
+  await rewind.click();
+  await expect.poll(position).toBe(0);
+  await forward.click();
+  await forward.click();
+  await expect.poll(position).toBe(20);
+  await expect(toggle).toHaveText('再生');
+  await transcript.locator('summary').click();
+  const activeLineVisible = () => list.evaluate(pane => {
+    const line = pane.querySelector('[aria-current="time"]')?.getBoundingClientRect();
+    const rect = pane.getBoundingClientRect();
+    return line && line.top >= rect.top - 1 && line.bottom <= rect.bottom + 1;
+  });
+  await expect.poll(activeLineVisible).toBe(true);
+  await expect.poll(() => list.evaluate(el => el.scrollTop)).toBeGreaterThan(0);
+  for (const control of [rewind, toggle, forward]) await expect(control).toBeInViewport();
+
+  await list.evaluate(el => { el.scrollTop = 0; });
+  await expect.poll(activeLineVisible).toBe(false); // Paused reading stays where the listener scrolls.
+  await toggle.click();
+  await expect.poll(activeLineVisible).toBe(true);
+  // Move the text away from the active line. The next natural segment change should follow it.
+  await list.evaluate(el => { el.scrollTop = 0; });
+  const outerScroll = await page.evaluate(() => window.scrollY);
+  await expect.poll(activeLineVisible).toBe(true);
+  expect(await page.evaluate(() => window.scrollY)).toBe(outerScroll);
+  // Tapping a native button does not assign keyboard focus in all Safari configurations.
+  expect(await list.evaluate(el => el.contains(document.activeElement))).toBe(false);
+  await restart.click();
+  await expect.poll(position).toBeLessThan(2);
+  await expect(toggle).toHaveText('一時停止');
+  await expect.poll(activeLineVisible).toBe(true);
+
+  await transcript.locator('summary').click();
+  await media.evaluate(m => { m.currentTime = 43; });
+  await forward.click();
+  await expect.poll(position).toBe(45);
+  await expect(toggle).toHaveText('再生');
+  await toggle.click();
+  await expect.poll(position).toBeLessThan(2);
+  await expect(toggle).toHaveText('一時停止');
+  await toggle.click();
+  await restart.click();
+  await expect.poll(position).toBe(0);
+  await expect(toggle).toHaveText('再生');
+  await expect(list).toBeHidden();
+});
+
+test('media session seeks ten seconds in either direction away from the player', async ({ page }) => {
+  await page.addInitScript(() => {
+    window.mediaActions = {};
+    Object.defineProperty(navigator, 'mediaSession', {
+      value: { setActionHandler(name, action) { window.mediaActions[name] = action; } },
+    });
+  });
+  await useEpisode(page, 'ready');
+  await useAudio(page);
+  await page.goto('/#/episodes/school');
+  await page.getByRole('button', { name: '再生する' }).click();
+  await page.getByRole('button', { name: '一時停止' }).click();
+  await page.getByRole('link', { name: /エピソードに戻る/ }).click();
+  const media = page.locator('#media');
+  await media.evaluate(m => { m.currentTime = 15; });
+  await page.evaluate(() => window.mediaActions.seekforward());
+  await expect.poll(() => media.evaluate(m => m.currentTime)).toBe(25);
+  await page.evaluate(() => window.mediaActions.seekbackward());
+  await expect.poll(() => media.evaluate(m => m.currentTime)).toBe(15);
+  expect(await media.evaluate(m => m.paused)).toBe(true);
 });
 
 test('Phase 4 · open the PWA with an empty library at 320px', async ({ page }) => {
@@ -633,19 +724,29 @@ test('review pronunciation pauses a playing podcast in place and leaves the sour
   await page.goto('/#/episodes/school');
   await page.getByRole('button', { name: '再生する' }).click();
   const media = page.locator('#media');
-  await expect.poll(() => media.evaluate(m => m.currentTime)).toBeGreaterThan(0);
+  await page.getByRole('button', { name: '10秒進む' }).click();
+  await expect.poll(() => media.evaluate(m => m.currentTime)).toBeGreaterThan(10.3);
   await page.getByRole('link', { name: /Primer English 番組一覧/ }).click();
   await page.getByRole('link', { name: '表現の復習', exact: true }).click();
+  // Wait for the media engine to record the final played range.
+  await media.evaluate(m => {
+    window.pauseSettled = new Promise(resolve => m.addEventListener('pause', () => resolve(), { once: true }));
+  });
   await page.getByRole('button', { name: 'blanket ban の発音を聞く' }).click();
+  await page.evaluate(() => window.pauseSettled);
   await expect(page.getByText('Podcastを一時停止しました。')).toBeVisible();
-  const position = await media.evaluate(m => m.currentTime);
-  expect(position).toBeGreaterThan(0);
+  // WebKit's paused clock can round back to the previous second even without
+  // navigation. The end of the played range retains the precise stop time.
+  const playedUntil = () => media.evaluate(m => m.played.end(m.played.length - 1));
+  const position = await playedUntil();
+  expect(position).toBeGreaterThan(10);
   expect(await media.evaluate(m => m.paused)).toBe(true);
   expect(await page.evaluate(() => window.pronunciations[0].text)).toBe('blanket ban');
   await page.locator('.expression-sources summary').click();
   await page.locator('.source-list a').filter({ hasText: episodes[0].title }).click();
   await expect(page.getByText(primer.summary_ja)).toBeVisible();
-  expect(await media.evaluate(m => m.currentTime)).toBe(position);
+  expect(await playedUntil()).toBe(position);
+  expect(Math.abs(await media.evaluate(m => m.currentTime) - position)).toBeLessThan(1);
 });
 
 test('reading a primer and opening examples still work without a speech engine', async ({ page }) => {

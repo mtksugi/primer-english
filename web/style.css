@@ -218,7 +218,27 @@ details[open] { padding-bottom: .65rem; }
 }
 .player select { flex: 1; min-width: 0; }
 .player input[type=range] { width: 100%; min-height: 44px; accent-color: var(--accent); }
-.player .controls { margin-block: .75rem; }
+.transcript-reader .controls {
+  display: grid;
+  grid-template-columns: 1fr 1fr 1fr;
+  gap: .4rem;
+  padding-block: .5rem;
+  background: var(--surface);
+}
+.transcript-reader:has(details[open]) .controls {
+  position: sticky;
+  bottom: env(safe-area-inset-bottom, 0px);
+  border-top: 1px solid var(--line);
+}
+.transcript-reader .controls button { padding-inline: .2rem; }
+.transcript-reader details { padding: 0; margin: 0; }
+.transcript-list {
+  max-height: 42vh;
+  max-height: 42dvh;
+  overflow-y: auto;
+  overscroll-behavior-y: contain;
+}
+.transcript-list > li { padding-inline: .65rem; }
 .player .current { display: inline-block; border-radius: .4rem; padding: .25rem .55rem; }
 #feedback:empty { display: none; }
 

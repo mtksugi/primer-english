@@ -66,14 +66,18 @@ test('refresh keeps a cached episode, invalidates it when the audio changes', as
   } = await showPage(db, id);
   await db
     .prepare(
-      "UPDATE episodes SET status='ready',primer='{}',segments='[]',job='old' WHERE id=?",
+      "UPDATE episodes SET status='ready',primer='{}',segments='[]',job='old',study_audio_url='https://example.org/study.mp3' WHERE id=?",
     )
     .bind(e.id)
     .run();
   await syncFeed(db, feed, source('first'));
-  assert.equal((await episodePage(db, e.id)).episode.status, 'ready');
+  const old = await episodePage(db, e.id);
+  assert.equal(old.episode.status, 'ready');
+  assert.equal(old.episode.audio_url, 'https://example.org/study.mp3');
   await syncFeed(db, feed, source('second'));
-  assert.equal((await episodePage(db, e.id)).primer, null);
+  const changed = await episodePage(db, e.id);
+  assert.equal(changed.primer, null);
+  assert.equal(changed.episode.audio_url, 'https://example.org/second.mp3');
   assert.equal((await showPage(db, id)).episodes.length, 1);
 });
 

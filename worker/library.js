@@ -1,3 +1,4 @@
+import { episodeAudio } from './lesson-audio.js';
 import { highlightedLimit } from '../web/vocabulary.js';
 import { plainText, audibleExpressions } from './text.js';
 import { XMLParser } from 'fast-xml-parser';
@@ -101,7 +102,7 @@ export async function syncFeed(db, input, fetcher = fetch) {
       )
       .bind(id, url, title, Date.now()),
   ];
-  const invalidate = ['job', 'error', 'primer', 'segments', 'status']
+  const invalidate = ['job', 'error', 'primer', 'segments', 'study_audio_url', 'status']
     .map((column) => {
       const reset = column === 'status' ? "'new'" : 'NULL';
       return (
@@ -144,7 +145,7 @@ export async function showPage(db, id) {
     .all();
   return { show, episodes };
 }
-export async function episodePage(db, id) {
+export async function episodePage(db, id, fetcher = fetch) {
   const row = await db
     .prepare(
       'SELECT e.*,s.title show_title FROM episodes e JOIN shows s ON s.id=e.show_id WHERE e.id=?',
@@ -152,7 +153,8 @@ export async function episodePage(db, id) {
     .bind(id)
     .first();
   if (!row) throw new RequestError('エピソードが見つかりません。', 404);
-  const { primer, segments, job, guid, ...episode } = row;
+  const { primer, segments, job, guid, study_audio_url, ...episode } = row;
+  episode.audio_url = await episodeAudio(db, row, { fetcher });
   const transcript = JSON.parse(segments) || [];
   const study = JSON.parse(primer);
   if (Array.isArray(study?.vocabulary))

@@ -1,6 +1,5 @@
 import {
   app,
-  esc,
   request,
   heading,
   back,
@@ -25,8 +24,7 @@ export function library({ shows, suggestions }) {
             row(
               'shows/' + s.id,
               s.title,
-              '',
-              s.count ? s.count + ' エピソード' : '',
+              { info: s.count ? s.count + ' エピソード' : '' },
             ),
           )
           .join('') +
@@ -90,10 +88,11 @@ export function showLibrary({ show, episodes }, reload) {
           row(
             'episodes/' + e.id,
             e.title,
-            e.description?.slice(0, 140),
-            [meta(e), e.status === 'ready' ? '予習あり' : '']
-              .filter(Boolean)
-              .join(' · '),
+            {
+              detail: e.description?.slice(0, 140),
+              info: meta(e),
+              badge: e.status === 'ready' ? '予習あり' : '',
+            },
           ),
         )
         .join('') || '<p>該当するエピソードがありません。</p>';

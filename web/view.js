@@ -47,14 +47,18 @@ export const button = (id, label, kind = '') =>
   '">' +
   esc(label) +
   '</button>';
-export function row(href, title, detail = '', info = '') {
+export function row(href, title, { detail, info, badge } = {}) {
+  const metadata = [
+    badge && '<span class="row-badge">' + esc(badge) + '</span>',
+    info && '<span>' + esc(info) + '</span>',
+  ].filter(Boolean).join(' ');
   return (
     '<a class="list-row" href="#/' +
     esc(href) +
     '"><span class="row-body"><strong lang="en" class="row-title">' +
     esc(title) +
     '</strong>' +
-    (info ? '<span class="meta">' + esc(info) + '</span>' : '') +
+    (metadata ? '<span class="row-meta meta">' + metadata + '</span>' : '') +
     (detail ? '<span class="description">' + esc(detail) + '</span>' : '') +
     '</span><span aria-hidden="true" class="chevron">›</span></a>'
   );

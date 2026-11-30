@@ -218,6 +218,8 @@ details[open] { padding-bottom: .65rem; }
 }
 .player select { flex: 1; min-width: 0; }
 .player input[type=range] { width: 100%; min-height: 44px; accent-color: var(--accent); }
+/* Leave a preview of the expressions below when opening the reader. */
+.transcript-reader { scroll-margin-block-end: 6rem; }
 .transcript-reader .controls {
   display: grid;
   grid-template-columns: 1fr 1fr 1fr;
@@ -233,8 +235,9 @@ details[open] { padding-bottom: .65rem; }
 .transcript-reader .controls button { padding-inline: .2rem; }
 .transcript-reader details { padding: 0; margin: 0; }
 .transcript-list {
-  max-height: 42vh;
-  max-height: 42dvh;
+  max-height: 58vh;
+  /* Reserve space for playback controls and the next section on short screens. */
+  max-height: clamp(42dvh, calc(100dvh - 17rem), 58dvh);
   overflow-y: auto;
   overscroll-behavior-y: contain;
 }

@@ -211,7 +211,7 @@ const primer = {
   ],
 };
 
-async function useEpisode(page, initialState) {
+async function useEpisode(page, initialState, transcript = segments) {
   await useLibrary(page);
   let state = initialState;
   let submitted = 0;
@@ -226,7 +226,7 @@ async function useEpisode(page, initialState) {
           error: state === 'failed' ? '生成に失敗しました' : null,
         },
         primer: state === 'ready' ? primer : null,
-        segments: state === 'ready' ? segments : [],
+        segments: state === 'ready' ? transcript : [],
       },
     });
   });
@@ -447,15 +447,38 @@ test.describe('Phase 3 · listening to an episode', () => {
   });
 });
 
+test('a long opening line leaves reading room for the next line and access to expressions on iPhone', async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 664 });
+  const captions = [
+    { ...segments[0], text: 'When the school decided to grow vegetables in the old playground, the teachers asked everyone in the neighbourhood to bring something they could share, and within a few weeks there were enough seeds, tools and willing hands to turn an empty patch of ground into a garden that the whole community could enjoy.' },
+    ...segments.slice(1),
+  ];
+  await useEpisode(page, 'ready', captions);
+  await page.goto('/#/play/school');
+  await page.getByText('文字起こし', { exact: true }).click();
+  const pane = page.getByRole('list', { name: '時刻付きの文字起こし' });
+  for (const row of [pane.getByRole('listitem').nth(0), pane.getByRole('listitem').nth(1)])
+    await expect(row).toBeInViewport({ ratio: 0.99 });
+  await expect(page.getByRole('button', { name: '10秒進む' })).toBeInViewport({ ratio: 0.99 });
+  await expect(page.getByRole('heading', { name: '英語表現' })).toBeInViewport({ ratio: 0.99 });
+  expect(await pane.evaluate(el => el.scrollHeight > el.clientHeight && el.scrollTop === 0)).toBe(true);
+
+  await page.getByText('文字起こし', { exact: true }).click();
+  await page.setViewportSize({ width: 844, height: 390 });
+  await page.getByText('文字起こし', { exact: true }).click();
+  const back = page.getByRole('button', { name: '10秒戻る' });
+  await expect(back).toBeInViewport({ ratio: 0.99 });
+  const paneBox = await pane.boundingBox();
+  const backBox = await back.boundingBox();
+  expect(paneBox.y + paneBox.height).toBeLessThanOrEqual(backBox.y);
+});
+
 test('follow the active transcript inside its pane and keep transport controls within reach', async ({ page }) => {
-  await useEpisode(page, 'ready');
-  await useAudio(page);
   const captions = Array.from({ length: 45 }, (_, i) => ({
     start: i, end: i + 1, text: 'Line ' + i + '. A conversation about working in the city.',
   }));
-  await page.route('**/api/episodes/school', route => route.fulfill({ json: {
-    episode: { ...episodes[0], status: 'ready' }, primer, segments: captions,
-  } }));
+  await useEpisode(page, 'ready', captions);
+  await useAudio(page);
   await page.goto('/#/episodes/school');
   await page.getByRole('button', { name: '再生する' }).click();
   const media = page.locator('#media');

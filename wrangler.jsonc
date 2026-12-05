@@ -30,5 +30,15 @@
       "binding": "PREP",
       "class_name": "PrepareEpisode"
     }
+  ],
+  "migrations": [
+    {
+      "tag": "v1-playback",
+      "new_sqlite_classes": ["Playback"]
+    },
+    {
+      "tag": "v2-remove-playback",
+      "deleted_classes": ["Playback"]
+    }
   ]
 }

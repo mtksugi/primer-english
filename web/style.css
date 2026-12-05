@@ -251,7 +251,9 @@ details[open] { padding-bottom: .65rem; }
 }
 .transcript-list > li { padding-inline: .65rem; }
 #chapter dt { color: var(--muted); font-size: .84rem; }
-#chapter dd { margin: 0; font-weight: 650; }
+#chapter dd { margin: 0; font-weight: 650; line-height: 1.4; min-height: calc(1.4em * 2); }
+#chapter[data-empty] dd { color: var(--muted); font-weight: 400; }
+#chapter + .field { margin-top: .5rem; }
 #feedback:empty { display: none; }
 
 .review-index { padding-inline: clamp(1rem, 3vw, 1.65rem); }

@@ -408,6 +408,7 @@ test.describe('Phase 3 · listening to an episode', () => {
     await expect(page.getByText('文字起こし', { exact: true })).toBeVisible({
       timeout: 10000,
     });
+    await expect(page.locator('#chapter')).toBeVisible();
     await expect
       .poll(() => media.evaluate((m) => !m.paused && m.currentTime > 1))
       .toBe(true);
@@ -805,4 +806,80 @@ test('reading a primer and opening examples still work without a speech engine',
   await expect(page.getByText(/このブラウザでは英語の読み上げを利用できません/)).toBeVisible();
   await page.getByText('blanket ban', { exact: true }).click();
   await expect(page.getByText(segments[2].text, { exact: true })).toBeVisible();
+});
+
+test('keep the player layout steady before the first chapter and across wrapped chapter titles', async ({ page }) => {
+  await page.setViewportSize({ width: 320, height: 568 });
+  await useLibrary(page);
+  await useAudio(page);
+  const delayedPrimer = {
+    ...primer,
+    outline: [
+      { start_sec: 17, title_ja: '学校での変化', title_en: 'At school' },
+      { start_sec: 28, title_ja: '既知の手法の組み合わせか、新しい発想か', title_en: 'Two-line topic' },
+    ],
+  };
+  await page.route('**/api/episodes/school*', route => route.fulfill({
+    json: {
+      episode: { ...episodes[0], status: 'ready', error: null },
+      primer: delayedPrimer,
+      segments,
+    },
+  }));
+  await page.goto('/#/episodes/school');
+  await page.getByRole('button', { name: '再生する' }).click();
+  const topic = page.locator('#chapter');
+  const title = topic.getByRole('definition');
+  const seek = page.locator('#seek');
+  const toggle = page.locator('#toggle');
+  const media = page.locator('#media');
+  await expect(topic).toBeVisible();
+  await expect(topic.getByRole('term')).toHaveText('今の話題');
+  await expect(title).toHaveText('–');
+  await expect.poll(() => media.evaluate(m => !m.paused && m.currentTime > 0)).toBe(true);
+  await toggle.click();
+  await expect.poll(() => media.evaluate(m => m.paused)).toBe(true);
+
+  const layoutTop = (locator) =>
+    locator.evaluate((el) => el.getBoundingClientRect().top + window.scrollY);
+  const chapterHeight = () => topic.evaluate((el) => el.getBoundingClientRect().height);
+  const lineCount = () => title.evaluate((el) => {
+    const range = document.createRange();
+    range.selectNodeContents(el);
+    return range.getClientRects().length;
+  });
+  const before = {
+    chapterHeight: await chapterHeight(),
+    seek: await layoutTop(seek),
+    toggle: await layoutTop(toggle),
+  };
+  const expectSteadyLayout = async () => {
+    expect(Math.abs((await chapterHeight()) - before.chapterHeight)).toBeLessThanOrEqual(1);
+    expect(Math.abs((await layoutTop(seek)) - before.seek)).toBeLessThanOrEqual(1);
+    expect(Math.abs((await layoutTop(toggle)) - before.toggle)).toBeLessThanOrEqual(1);
+  };
+
+  await page.getByRole('button', { name: '10秒進む' }).click();
+  await expect.poll(() => media.evaluate(m => m.currentTime)).toBeGreaterThanOrEqual(9.5);
+  await page.getByRole('button', { name: '10秒進む' }).click();
+  await expect(title).toHaveText(delayedPrimer.outline[0].title_ja);
+  expect(await lineCount()).toBe(1);
+  await expectSteadyLayout();
+
+  await page.getByRole('button', { name: '10秒戻る' }).click();
+  await expect(title).toHaveText('–');
+  await expectSteadyLayout();
+
+  await page.getByRole('button', { name: '10秒進む' }).click();
+  await expect(title).toHaveText(delayedPrimer.outline[0].title_ja);
+  await page.getByRole('button', { name: '10秒進む' }).click();
+  await expect(title).toHaveText(delayedPrimer.outline[1].title_ja);
+  expect(await lineCount()).toBe(2);
+  await expectSteadyLayout();
+
+  await page.getByRole('button', { name: '最初に戻る' }).click();
+  await expect(topic).toBeVisible();
+  await expect(title).toHaveText('–');
+  await expectSteadyLayout();
+  await fitsViewport(page);
 });

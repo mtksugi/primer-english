@@ -51,7 +51,8 @@ test('all production routes fail closed without a validated Access identity', as
 });
 
 import { database } from './db.js';
-import { syncFeed, showPage, episodePage } from '../worker/library.js';
+import { syncFeed, showPage, episodePage, recordPlay } from '../worker/library.js';
+import { api } from '../worker/api.js';
 test('refresh keeps a cached episode, invalidates it when the audio changes', async () => {
   const db = database();
   const source = (name) => async () =>
@@ -83,4 +84,133 @@ test('reads numeric punctuation in RSS titles and HTML descriptions', () => {
   const [e] = parseFeed(xml, feed).items;
   assert.equal(e.title, 'Math & AI');
   assert.equal(e.description, 'what’s next');
+});
+
+test('recordPlay increments only the target episode and syncFeed preserves play_count', async () => {
+  const db = database();
+  const source = (audioName) => async () =>
+    new Response(
+      '<rss><channel><title>Test</title>' +
+        `<item><guid>ep1</guid><title>First</title><pubDate>Tue, 02 Dec 2026 00:00:00 GMT</pubDate><enclosure url="https://example.org/${audioName}1.mp3"/></item>` +
+        `<item><guid>ep2</guid><title>Second</title><pubDate>Mon, 01 Dec 2026 00:00:00 GMT</pubDate><enclosure url="https://example.org/${audioName}2.mp3"/></item>` +
+        '</channel></rss>',
+    );
+  const { id } = await syncFeed(db, feed, source('a'));
+  let { episodes } = await showPage(db, id);
+  assert.equal(episodes[0].play_count, 0);
+  assert.equal(episodes[1].play_count, 0);
+
+  assert.deepEqual(await recordPlay(db, episodes[0].id), { play_count: 1 });
+  assert.deepEqual(await recordPlay(db, episodes[0].id), { play_count: 2 });
+  ({ episodes } = await showPage(db, id));
+  assert.equal(episodes[0].play_count, 2);
+  assert.equal(episodes[1].play_count, 0);
+
+  await assert.rejects(() => recordPlay(db, 'missing-id'), { status: 404 });
+
+  // Refreshing the feed (same audio or replaced audio) keeps play_count.
+  await syncFeed(db, feed, source('a'));
+  ({ episodes } = await showPage(db, id));
+  assert.equal(episodes[0].play_count, 2);
+  await syncFeed(db, feed, source('b'));
+  ({ episodes } = await showPage(db, id));
+  assert.equal(episodes[0].play_count, 2);
+  assert.equal(episodes[1].play_count, 0);
+});
+
+test('api routes POST /api/episodes/:id/played and enforces origin, content-type, method, and 404', async () => {
+  const db = database();
+  const { id: showId } = await syncFeed(db, feed, async () =>
+    new Response(
+      '<rss><channel><title>Test</title><item><guid>ep1</guid><title>First</title><enclosure url="https://example.org/1.mp3"/></item></channel></rss>',
+    ),
+  );
+  const {
+    episodes: [ep],
+  } = await showPage(db, showId);
+  const url = `https://primer.example/api/episodes/${ep.id}/played`;
+
+  assert.deepEqual(
+    await api(
+      new Request(url, {
+        method: 'POST',
+        headers: {
+          origin: 'https://primer.example',
+          'content-type': 'application/json',
+        },
+        body: '{}',
+      }),
+      { DB: db },
+    ),
+    { play_count: 1 },
+  );
+
+  // Missing or mismatched Origin or non-JSON Content-Type fails with 403.
+  await assert.rejects(
+    () =>
+      api(
+        new Request(url, {
+          method: 'POST',
+          headers: { 'content-type': 'application/json' },
+          body: '{}',
+        }),
+        { DB: db },
+      ),
+    { status: 403 },
+  );
+  await assert.rejects(
+    () =>
+      api(
+        new Request(url, {
+          method: 'POST',
+          headers: {
+            origin: 'https://evil.example',
+            'content-type': 'application/json',
+          },
+          body: '{}',
+        }),
+        { DB: db },
+      ),
+    { status: 403 },
+  );
+  await assert.rejects(
+    () =>
+      api(
+        new Request(url, {
+          method: 'POST',
+          headers: {
+            origin: 'https://primer.example',
+            'content-type': 'text/plain',
+          },
+          body: '{}',
+        }),
+        { DB: db },
+      ),
+    { status: 403 },
+  );
+
+  // Unknown episode returns 404; unsupported methods are rejected.
+  await assert.rejects(
+    () =>
+      api(
+        new Request('https://primer.example/api/episodes/unknown/played', {
+          method: 'POST',
+          headers: {
+            origin: 'https://primer.example',
+            'content-type': 'application/json',
+          },
+          body: '{}',
+        }),
+        { DB: db },
+      ),
+    { status: 404 },
+  );
+  await assert.rejects(
+    () => api(new Request(url, { method: 'GET' }), { DB: db }),
+    { status: 404 },
+  );
+  await assert.rejects(
+    () => api(new Request(url, { method: 'DELETE' }), { DB: db }),
+    { status: 405 },
+  );
 });

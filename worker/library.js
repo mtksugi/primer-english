@@ -157,11 +157,21 @@ export async function showPage(db, id) {
   if (!show) throw new RequestError('番組が見つかりません。', 404);
   const { results: episodes } = await db
     .prepare(
-      'SELECT id,title,substr(description,1,240) description,published,duration,status FROM episodes WHERE show_id=? ORDER BY published DESC,rowid',
+      'SELECT id,title,substr(description,1,240) description,published,duration,status,play_count FROM episodes WHERE show_id=? ORDER BY published DESC,rowid',
     )
     .bind(id)
     .all();
   return { show, episodes };
+}
+export async function recordPlay(db, id) {
+  const row = await db
+    .prepare(
+      'UPDATE episodes SET play_count = play_count + 1 WHERE id=? RETURNING play_count',
+    )
+    .bind(id)
+    .first();
+  if (!row) throw new RequestError('エピソードが見つかりません。', 404);
+  return { play_count: row.play_count };
 }
 export async function episodePage(db, id, env = null) {
   const row = await db

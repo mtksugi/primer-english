@@ -5,6 +5,7 @@ import {
   leavePlayer,
   playerView,
   startPlayer,
+  waitPendingPlay,
 } from './player.js';
 import { episodeView } from './episode.js';
 import { loadExpressions } from './expression-index.js';
@@ -32,6 +33,7 @@ async function route({ returnSourceId } = {}) {
       const expressions = await loadExpressions(request, () => current === generation);
       if (current === generation) reviewView(expressions, returnSourceId);
     } else if (area === 'shows') {
+      await waitPendingPlay();
       const data = await request('shows/' + encodeURIComponent(id));
       if (current === generation) showLibrary(data, route);
     } else if (area === 'episodes' || area === 'play') {

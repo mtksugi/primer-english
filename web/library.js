@@ -98,7 +98,9 @@ export function showLibrary({ show, episodes }, reload) {
             e.title,
             {
               detail: e.description?.slice(0, 140),
-              info: meta(e),
+              info: [meta(e), '再生 ' + Number(e.play_count || 0) + '回']
+                .filter(Boolean)
+                .join(' · '),
               badge: isReady(e) ? '予習あり' : '',
             },
           ),

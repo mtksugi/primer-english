@@ -106,3 +106,7 @@ UIデザイナーの案を採用し、一覧では「予習あり」を英語タ
 ## Issue #23　エピソード一覧で各回の再生回数を確認できるようにする
 
 独立コードレビューおよび独立UIレビューで、`migrations/0002_play_count.sql` のD1互換性、`syncFeed` での再生回数保持、原子的な `recordPlay` とCSRF・認証保護、`timeupdate` 抑制環境（iOS画面ロック中）でも正確な完了計測と二重加算防止、画面遷移直後の完了POST待機（`waitPendingPlay`）、日付・再生時間がない回や320px・390px・1280pxでの折り返し・コントラスト比（`.row-meta` 6.56:1）を点検し、両担当から承認を得た。Node.js 24の単体・DBテスト28件とPlaywright UIテスト50件（Desktop Chrome・WebKit iPhone 13）が通過した（iPhone幅はエミュレーションで確認）。[変更前](reviews/issue-23/before.png)・[変更後](reviews/issue-23/after.png)
+
+## Issue #27　Cloudflare Workers Buildsによるmainマージ時自動デプロイ整備
+
+利用者の方針確認のうえ Cloudflare Workers Builds 連携を採用し、`.nvmrc`（Node 24）・`package.json`（`migrate:remote` / `deploy:production`）・`README.md`（Production branch `main`・非本番ブランチビルドOFF・Build/Deploy コマンド・User API Token の `D1: Edit` 権限および未付与時フォールバック）を整備した。独立コードレビューで `wrangler.jsonc` との整合性（`preview_urls: false`・既存 Secret・Access 設定・D1 名 `primer-english`）、非対話 D1 マイグレーションのバックアップ・ロールバック動作、テスト・ビルド設定を点検し、ドキュメント補足（User API Token と `main` マージ後 Checks の明記）を反映して承認を得た。Node.js 24 で `npm test`（28件）および `npx wrangler deploy --dry-run` の成功を確認した。

@@ -39,11 +39,24 @@ Nodeのテストは一時SQLiteを使います。ブラウザテストは架空�
 
 ## デプロイ
 
-既存環境の更新は、テスト後に次を実行します。
+本番環境は Cloudflare Workers Builds と GitHub リポジトリを連携し、`main` ブランチへのマージ時に自動で D1 マイグレーションと Cloudflare Workers へのデプロイを実行します（GitHub Actions のテスト通過後にマージします）。既存の Worker Secret（`OPENAI_API_KEY`）と Cloudflare Access ポリシーは維持されます。
+
+### 初回の Cloudflare Workers Builds 設定
+
+Cloudflare ダッシュボードの該当 Worker（`primer-english`）で **Settings > Build** から GitHub リポジトリを接続し、次の設定を行います。
+
+- **Production branch**: `main`
+- **Builds for non-production branches**: **無効（OFF）**（`wrangler.jsonc` の `preview_urls: false` と単一の本番 D1 構成に合わせ、PR ブランチからの誤デプロイや誤マイグレーションを防ぎます）
+- **Build command**: `npm test`（Node.js 24 はルート直下の `.nvmrc` から自動選択されます）
+- **Deploy command**: `npm run deploy:production`（未適用の D1 マイグレーション適用 → `wrangler deploy`）
+- **Build API Token 権限**: `Workers Scripts: Edit` と `D1: Edit`（自動生成の Build API Token には既定で `D1: Edit` が含まれないため、User API Token に `D1: Edit` を含めて指定します。付与しない場合は **Deploy command** を `npm run deploy` とし、マイグレーション追加時のみ事前に手動で `npm run migrate:remote` を実行します）
+
+`wrangler d1 migrations apply primer-english --remote` は CI/CD などの非対話環境では確認プロンプトを省略し、自動でバックアップ取得・未適用マイグレーションの適用・失敗時のロールバックを行います。デプロイの成否とログは `main` マージ後のコミット（およびマージ済み PR）の GitHub Checks（Cloudflare Workers Builds）と Cloudflare ダッシュボードから確認できます。
+
+手動で更新する場合は、テスト後に次を実行します。
 
 ```sh
-npx wrangler d1 migrations apply primer-english --remote
-npm run deploy
+npm run deploy:production
 ```
 
 別アカウントで運用する場合は専用D1を作成し、Wrangler設定のD1 ID、チームドメイン、Access AUDをその環境に合わせます。Workerの全トラフィックに本人のみを許可するAccessポリシーを適用し、Worker Secretに `OPENAI_API_KEY` を登録します。

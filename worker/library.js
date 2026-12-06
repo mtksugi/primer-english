@@ -134,7 +134,8 @@ export async function syncFeed(db, input, fetcher = fetch, audio = null) {
           `INSERT INTO episodes(show_id,guid,title,description,published,duration,audio_url,transcript_url,page_url)
       SELECT ?,value->>'guid',value->>'title',value->>'description',value->>'published',value->>'duration',value->>'audio',value->>'transcript',value->>'page'
       FROM json_each(?) WHERE true ON CONFLICT(show_id,guid) DO UPDATE SET
-      title=excluded.title,description=excluded.description,published=excluded.published,duration=excluded.duration,
+      title=excluded.title,description=excluded.description,published=excluded.published,
+      duration=CASE WHEN episodes.audio_url<>excluded.audio_url OR episodes.status<>'ready' THEN excluded.duration ELSE COALESCE(episodes.duration,excluded.duration) END,
       audio_url=excluded.audio_url,transcript_url=excluded.transcript_url,page_url=excluded.page_url,${invalidate}`,
         )
         .bind(id, JSON.stringify(items.slice(i, i + 40))),

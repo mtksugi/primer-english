@@ -86,3 +86,7 @@ UIデザイナーの案を採用し、一覧では「予習あり」を英語タ
 ## Issue #28　予習音声の非公開R2一時キャッシュと同一オリジンRange配信
 
 独立コードレビューで、`syncFeed` による音声URL差し替えと進行中 `cacheAudio` の競合、`serveAudio` の `head` → `get` 間のサイズ／ETag変化、`video/mp4` の `Content-Type` と `nosniff` の整合、`working` → `ready` 遷移時のバッファリング中リロード中断の4点を修正した。`customMetadata.audioUrl` での出典一致検証、`If-Range` 対応、`audioPart` のサイズ検証、`episodePage` のR2障害フォールバック、マルチパート時のバッファ解放を追加し、エッジケースを含む単体テストとChromium・WebKitのブラウザテスト全件の通過を確認した。
+
+## Issue #30　R2キャッシュ済みCBR MP3の冒頭・末尾広告フレーム切り落とし
+
+本番R2に保存されたBBC 6 Minute Englishの実ファイル（CBR 64kbps / 44.1kHz、Xing/VBRIヘッダなし）をフレーム境界で切り出し、WebKitで再生時間（380.55秒・誤差0.00秒）とシーク精度を事前検証したうえで実装した。独立コードレビューで、R2切り出し後のD1更新失敗・再試行時にR2とD1の時刻がずれるリスクと、片側のみ広告がある回で反対側の音楽を切ってしまう指摘を受け、`makePrimer` のステップ分離・R2メタデータへの区間番号保存による再試行時復元・片側未指定（`0`/`null`）対応・`syncFeed` でのトリム済み再生時間保持を反映した。Node.js 24の単体テストとChromium・WebKitの全ブラウザテスト通過を再確認した。

@@ -1,10 +1,12 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { database } from './db.js';
-import { audioKey, cacheAudio, parseByteRange, serveAudio } from '../worker/audio.js';
+import { audioKey, cacheAudio, parseByteRange, readTrimMeta, serveAudio, trimCachedAudio } from '../worker/audio.js';
 import { allowed } from '../worker/access.js';
-import { audioPart } from '../worker/transcript.js';
-import { episodePage, syncFeed } from '../worker/library.js';
+import { audioPart, findMp3TrimRange } from '../worker/transcript.js';
+import { materialize, resolveContentRange, sliceSegments, trimPrimerData } from '../worker/primer.js';
+import { audibleExpressions } from '../worker/text.js';
+import { episodePage, reviewPage, syncFeed } from '../worker/library.js';
 
 function memoryBucket() {
   const store = new Map();
@@ -459,4 +461,180 @@ test('episodePage checks ready state, customMetadata, and R2 outages; syncFeed r
   await syncFeed(DB, feed, async () => new Response(rss('https://example.org/v2.mp3')), AUDIO);
   assert.equal(AUDIO.store.has(audioKey(id)), false);
   assert.equal((await episodePage(DB, id, { AUDIO })).episode.audio_url, 'https://example.org/v2.mp3');
+});
+
+function syntheticCbrMp3(
+  frameCount,
+  { id3v2 = 0, id3v2Footer = false, id3v1 = false, vbrAt = -1, vbrTag = null, alternatePadding = false, trailingGarbage = 0 } = {},
+) {
+  // MPEG1 Layer3 128kbps 44.1kHz -> 417 bytes (padding=0) or 418 bytes (padding=1), ~0.0261224s/frame.
+  const frameLengths = Array.from({ length: frameCount }, (_, i) =>
+    alternatePadding && i % 2 === 1 ? 418 : 417,
+  );
+  const audioBytes = frameLengths.reduce((n, l) => n + l, 0);
+  const headerBytes = id3v2 + (id3v2 >= 10 && id3v2Footer ? 10 : 0);
+  const total = headerBytes + audioBytes + (id3v1 ? 128 : 0) + trailingGarbage;
+  const bytes = new Uint8Array(total);
+  if (id3v2 >= 10) {
+    bytes.set([73, 68, 51, 4, 0, id3v2Footer ? 16 : 0], 0);
+    const body = id3v2 - 10;
+    bytes[6] = (body >> 21) & 127;
+    bytes[7] = (body >> 14) & 127;
+    bytes[8] = (body >> 7) & 127;
+    bytes[9] = body & 127;
+  }
+  let p = headerBytes;
+  for (let i = 0; i < frameCount; i++) {
+    if (i === vbrAt) {
+      bytes.set([255, 251, 0x50, 0], p);
+      break;
+    }
+    const pad = frameLengths[i] === 418 ? 2 : 0;
+    bytes.set([255, 251, 0x90 | pad, 0], p);
+    if (i === 0 && vbrTag) {
+      bytes.set(new TextEncoder().encode(vbrTag), p + 36);
+    }
+    p += frameLengths[i];
+  }
+  if (id3v1 && vbrAt < 0) bytes.set([84, 65, 71], headerBytes + audioBytes); // "TAG"
+  return bytes;
+}
+
+test('findMp3TrimRange handles full, leading-only, trailing-only, padded CBR and rejects VBR/Info/VBRI/corrupt', () => {
+  // 1000 frames ≈ 26.12s. Trim both leading and trailing ads.
+  const cbr = syntheticCbrMp3(1000, { id3v2: 64, id3v2Footer: true, id3v1: true, alternatePadding: true });
+  const range = findMp3TrimRange(cbr, 5, 20);
+  assert.ok(range);
+  assert.ok(range.startByte > 74);
+  assert.ok(range.endByte < cbr.length - 128);
+  assert.ok(range.trimStartSec <= 4.75 && range.trimStartSec >= 4.7);
+  assert.ok(range.trimEndSec >= 20.5 && range.trimEndSec <= 20.55);
+
+  // Leading-only trim preserves audio to the last frame.
+  const leadOnly = findMp3TrimRange(cbr, 5, null);
+  assert.ok(leadOnly);
+  assert.ok(leadOnly.trimStartSec > 4.5);
+  assert.equal(leadOnly.endByte, cbr.length - 128);
+
+  // Trailing-only trim keeps byte 0 of audio (trimStartSec === 0).
+  const trailOnly = findMp3TrimRange(cbr, 0, 20);
+  assert.ok(trailOnly);
+  assert.equal(trailOnly.trimStartSec, 0);
+  assert.equal(trailOnly.startByte, 74);
+  assert.ok(trailOnly.endByte < cbr.length - 128);
+
+  // Reject Xing/Info/VBRI headers, VBR bitrate change, trailing garbage, < minKeep, NaN, or tiny trim.
+  for (const tag of ['Xing', 'Info', 'VBRI']) {
+    assert.equal(findMp3TrimRange(syntheticCbrMp3(1000, { vbrTag: tag }), 5, 20), null);
+  }
+  assert.equal(findMp3TrimRange(syntheticCbrMp3(1000, { vbrAt: 10 }), 5, 20), null);
+  assert.equal(findMp3TrimRange(syntheticCbrMp3(1000, { trailingGarbage: 64 }), 5, 20), null);
+  assert.equal(findMp3TrimRange(new TextEncoder().encode('not an mp3'), 5, 20), null);
+  assert.equal(findMp3TrimRange(cbr, 1, 25.5), null);
+  assert.equal(findMp3TrimRange(cbr, 10, 12), null); // kept < 10s
+  assert.equal(findMp3TrimRange(cbr, 5, Number.NaN), null);
+});
+
+test('resolveContentRange clamps around chapters/vocabulary, reviewPage matches decimal shifted times, and syncFeed keeps trimmed duration', async () => {
+  const segs = [
+    { start: 0, end: 50, text: 'Sponsored by Example Corp.' },
+    { start: 50, end: 100, text: 'Welcome to the show.' },
+    { start: 100, end: 180, text: 'A blanket ban is discussed here.' },
+    { start: 180, end: 250, text: 'Thanks for listening, goodbye.' },
+    { start: 250, end: 300, text: 'Sponsored again by Example Corp.' },
+  ];
+  const raw = {
+    summary_ja: '要約',
+    background_ja: '背景',
+    content_start_segment: 2, // too late: misses welcome, outline starts at 1
+    content_end_segment: 3,
+    outline: [{ segment: 1, title_ja: '導入', title_en: 'Intro' }],
+    vocabulary: [{ segment: 2, term: 'blanket ban', meaning_ja: '一律禁止', example_en: 'A blanket ban' }],
+  };
+  const range = resolveContentRange(raw, segs);
+  assert.deepEqual(range, { start: 1, end: 3 });
+
+  // Over-aggressive trim (>60% cut) falls back to full range.
+  const crazy = resolveContentRange({ content_start_segment: 3, content_end_segment: 3 }, segs);
+  assert.deepEqual(crazy, { start: 0, end: 4 });
+
+  const primer = materialize(raw, segs);
+  const trimmed = trimPrimerData(primer, segs, range, 49.75);
+  assert.equal(trimmed.segments.length, 3);
+  assert.equal(trimmed.segments[0].start, 0.25);
+  assert.equal(trimmed.primer.outline[0].start_sec, 0.25);
+  assert.equal(trimmed.primer.vocabulary[0].start_sec, 50.25);
+  assert.equal(audibleExpressions(trimmed.primer.vocabulary, trimmed.segments).length, 1);
+
+  // Verify SQLite reviewPage JSON timestamp join matches decimal shifted timestamps and syncFeed preserves trimmed duration.
+  const DB = database();
+  const rss = '<rss><channel><title>Show</title><item><guid>g1</guid><title>Ep</title><itunes:duration>5:00</itunes:duration><enclosure url="https://example.org/ep.mp3" type="audio/mpeg"/></item></channel></rss>';
+  await syncFeed(DB, 'https://example.org/feed.xml', async () => new Response(rss));
+  const { id } = await DB.prepare('SELECT id FROM episodes').first();
+  await DB.prepare("UPDATE episodes SET segments=?,primer=?,duration=200,status='ready' WHERE id=?")
+    .bind(JSON.stringify(trimmed.segments), JSON.stringify(trimmed.primer), id)
+    .run();
+  const review = await reviewPage(DB, '1');
+  assert.equal(review.episodes.length, 1);
+  assert.equal(review.episodes[0].expressions[0].term, 'blanket ban');
+
+  await syncFeed(DB, 'https://example.org/feed.xml', async () => new Response(rss));
+  assert.equal((await episodePage(DB, id)).episode.duration, 200);
+});
+
+test('trimCachedAudio trims R2 CBR MP3 idempotently, preserves contentRange metadata, and prevents head->get double trim', async () => {
+  const AUDIO = memoryBucket();
+  const url = 'https://example.org/bbc.mp3';
+  const cbr = syntheticCbrMp3(1000, { id3v2: 64 });
+  await AUDIO.put(audioKey('ep1'), cbr, {
+    httpMetadata: { contentType: 'audio/mpeg' },
+    customMetadata: { audioUrl: url },
+  });
+
+  // Aborted when shouldCommit returns false.
+  const skipped = await trimCachedAudio({ AUDIO }, 'ep1', url, 5, 20, {
+    contentRange: { start: 1, end: 3 },
+    shouldCommit: async () => false,
+  });
+  assert.equal(skipped, null);
+  assert.equal(AUDIO.store.get(audioKey('ep1')).bytes.length, cbr.length);
+
+  // Skipped when exceeding maxBytes.
+  const tooBig = await trimCachedAudio({ AUDIO }, 'ep1', url, 5, 20, { maxBytes: 100 });
+  assert.equal(tooBig, null);
+
+  // First trim overwrites R2 with smaller CBR slice and persists trim metadata.
+  const first = await trimCachedAudio({ AUDIO }, 'ep1', url, 5, 20, {
+    contentRange: { start: 1, end: 3 },
+  });
+  assert.ok(first);
+  assert.equal(first.contentStart, 1);
+  assert.equal(first.contentEnd, 3);
+  const afterFirst = AUDIO.store.get(audioKey('ep1'));
+  assert.ok(afterFirst.bytes.length < cbr.length);
+  assert.deepEqual(readTrimMeta(afterFirst, url), first);
+
+  // Retry (even with a different contentRange) returns stored metadata without double-trimming.
+  const second = await trimCachedAudio({ AUDIO }, 'ep1', url, 5, 20, {
+    contentRange: { start: 2, end: 4 },
+  });
+  assert.deepEqual(second, first);
+  assert.equal(AUDIO.store.get(audioKey('ep1')).bytes.length, afterFirst.bytes.length);
+
+  // Cross-workflow retry: sliceSegments aligns untrimmed segments to prior R2 trim metadata.
+  const rawSegs = [
+    { start: 0, end: 5, text: 'Ad' },
+    { start: 5, end: 12, text: 'Intro' },
+    { start: 12, end: 16, text: 'Middle' },
+    { start: 16, end: 20, text: 'End' },
+    { start: 20, end: 26, text: 'Post ad' },
+  ];
+  const recovered = sliceSegments(
+    rawSegs,
+    { start: first.contentStart, end: first.contentEnd },
+    first.trimStartSec,
+  );
+  assert.equal(recovered.length, 3);
+  assert.equal(recovered[0].text, 'Intro');
+  assert.ok(recovered[0].start < 0.5);
 });

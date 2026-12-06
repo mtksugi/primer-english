@@ -173,6 +173,71 @@ test.describe('Phase 1 · choosing an episode', () => {
     await page.goBack();
     await expect(older).toBeVisible();
   });
+
+  test('filter episode list to ready episodes alone or with search and preserve state on back', async ({
+    page,
+  }) => {
+    await useEpisode(page, 'ready');
+    const mixed = [
+      { ...episodes[0], status: 'ready' },
+      { ...episodes[1], status: 'ready' },
+      { ...episodes[2], title: 'Archive pending talk', status: 'working' },
+      { ...episodes[3], title: 'Archive failed talk', status: 'failed' },
+      { ...episodes[4], title: 'New city walk', status: 'new' },
+    ];
+    await page.route('**/api/shows/bbc', (route) =>
+      route.fulfill({ json: { show, episodes: mixed } }),
+    );
+    await page.goto('/#/shows/bbc');
+    const toggle = page.getByRole('button', { name: '予習ありのみ' });
+    const search = page.getByRole('searchbox');
+    const rows = page.locator('.episode-list .list-row');
+
+    expect((await toggle.boundingBox()).height).toBeGreaterThanOrEqual(44);
+    await expect(toggle).toHaveAttribute('aria-pressed', 'false');
+    await expect(rows).toHaveCount(5);
+
+    // Enable ready-only filter via keyboard Space.
+    await toggle.focus();
+    await toggle.press('Space');
+    await expect(toggle).toHaveAttribute('aria-pressed', 'true');
+    await expect(rows).toHaveCount(2);
+    await expect(page.getByRole('link', { name: /Is technology/ })).toBeVisible();
+    await expect(page.getByRole('link', { name: /Archive discussion 1/ })).toBeVisible();
+    await expect(page.getByRole('link', { name: /Archive pending talk/ })).toHaveCount(0);
+
+    // Combine with title search.
+    await search.fill('Archive');
+    await expect(rows).toHaveCount(1);
+    await expect(page.getByRole('link', { name: /Archive discussion 1/ })).toBeVisible();
+
+    // Open an episode and return: both search term and filter state remain.
+    await page.getByRole('link', { name: /Archive discussion 1/ }).click();
+    await expect(page.getByRole('heading', { name: 'Archive discussion 1' })).toBeVisible();
+    await page.goBack();
+    await expect(toggle).toHaveAttribute('aria-pressed', 'true');
+    await expect(search).toHaveValue('Archive');
+    await expect(rows).toHaveCount(1);
+
+    // Clear filter while keeping search term.
+    await toggle.click();
+    await expect(toggle).toHaveAttribute('aria-pressed', 'false');
+    await expect(search).toHaveValue('Archive');
+    await expect(rows).toHaveCount(3);
+
+    // Filter matching zero ready episodes shows empty message, then toggling back restores matches.
+    await search.fill('New city');
+    await toggle.click();
+    await expect(page.getByText('該当するエピソードがありません。')).toBeVisible();
+    await toggle.click();
+    await expect(rows).toHaveCount(1);
+
+    // Narrow viewports fit without horizontal overflow.
+    for (const width of [390, 320]) {
+      await page.setViewportSize({ width, height: 664 });
+      await fitsViewport(page);
+    }
+  });
 });
 
 const segments = [

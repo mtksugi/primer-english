@@ -114,7 +114,7 @@ button, .button {
   text-decoration: none;
 }
 a.button { display: inline-flex; align-items: center; justify-content: center; }
-button.primary, .button.primary, a.primary {
+button.primary, .button.primary, a.primary, .filter-toggle[aria-pressed="true"] {
   color: #fff;
   background: var(--accent);
   border-color: var(--accent);
@@ -209,7 +209,7 @@ details[open] { padding-bottom: .65rem; }
   .brand:hover, .back-link:hover { color: var(--accent-strong); }
   button:not(:disabled):hover, .button:hover, a.list-row:hover { background: #eff2fa; }
   [aria-current="time"] .transcript-jump:hover { background: #e3e8ff; }
-  .primary:not(:disabled):hover { color: #fff; background: var(--accent-strong); }
+  .primary:not(:disabled):hover, .filter-toggle[aria-pressed="true"]:hover { color: #fff; background: var(--accent-strong); }
 }
 @media (max-width: 36rem) {
   .masthead-inner { min-height: 3.7rem; }

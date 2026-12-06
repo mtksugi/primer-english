@@ -98,3 +98,7 @@ UIデザイナーの案を採用し、一覧では「予習あり」を英語タ
 ## Issue #32　文字起こしの行をクリック・タップしてその発話の先頭から再生できるようにする
 
 独立コードレビューおよび独立UIレビューで、`<button type="button" class="transcript-jump">` の導入、英語表現ボタンとの共通ジャンプ処理 `jumpTo`、イベント委譲とXSS安全性、時刻部分のリンク調装飾（アクセント色＋下線）、44px以上のタップ領域、`:focus-visible` の `outline-offset: -3px` による欄内視認性、Tab / Enter / Space 操作、320px・390px・横向き844×390・Desktop Chrome 1280pxでの折り返し・コントラスト比を確認し、両担当から承認を得た。Node.js 24の単体・DBテスト26件とPlaywright UIテスト46件（Desktop Chrome・WebKit iPhone 13）が通過した（iPhone幅はエミュレーションで確認）。[変更前](reviews/issue-32/before.png)・[変更後](reviews/issue-32/after.png)
+
+## Issue #22　エピソード一覧で「予習あり」の回だけに絞り込む
+
+独立コードレビューおよび独立UIレビューで、`isReady` による「予習あり」バッジと絞り込み条件の一箇所管理、検索語との併用・解除時の検索語保持、番組単位の絞り込み状態保持、`aria-pressed` とアクセント色のコントラスト比（未押下15.85:1・押下8.75:1）、44pxタップ領域、キーボード操作とフォーカス枠、320px・390px・Desktop Chrome 1280pxでの折り返しなしを確認し、両担当から承認を得た（テストの待機と0件時表示の検証整理も反映済み）。Node.js 24の単体・DBテスト26件とPlaywright UIテスト48件（Desktop Chrome・WebKit iPhone 13）が通過した（iPhone幅はエミュレーションで確認）。[変更前](reviews/issue-22/before.png)・[変更後](reviews/issue-22/after.png)

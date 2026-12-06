@@ -62,6 +62,7 @@ export function library({ shows, suggestions }) {
   };
 }
 const searches = new Map();
+const isReady = (e) => e.status === 'ready';
 export function showLibrary({ show, episodes }, reload) {
   app.innerHTML =
     back('', '番組ライブラリ') +
@@ -70,17 +71,24 @@ export function showLibrary({ show, episodes }, reload) {
     button('refresh', '一覧を更新', 'secondary') +
     '</div>' +
     '<p role="status"></p><label class="field">タイトルで検索<input type="search" autocomplete="off" placeholder="英語タイトルを入力"></label>' +
+    '<div class="actions filter-bar"><button type="button" id="ready-only" class="filter-toggle" aria-pressed="false">予習ありのみ</button></div>' +
     '<div class="episode-list"></div>' +
     button('more', 'さらに表示');
-  const search = app.querySelector('input'),
+  const search = app.querySelector('input[type="search"]'),
+    readyToggle = app.querySelector('#ready-only'),
     list = app.querySelector('.episode-list'),
     more = app.querySelector('#more');
-  search.value = searches.get(show.id)?.query || '';
-  let limit = searches.get(show.id)?.limit || 40;
+  const saved = searches.get(show.id);
+  search.value = saved?.query || '';
+  let readyOnly = Boolean(saved?.readyOnly);
+  let limit = saved?.limit || 40;
   function render() {
-    searches.set(show.id, { query: search.value, limit });
+    searches.set(show.id, { query: search.value, readyOnly, limit });
+    readyToggle.setAttribute('aria-pressed', String(readyOnly));
     const query = search.value.trim().toLowerCase();
-    const items = episodes.filter((e) => e.title.toLowerCase().includes(query));
+    const items = episodes.filter(
+      (e) => (!readyOnly || isReady(e)) && e.title.toLowerCase().includes(query),
+    );
     list.innerHTML =
       items
         .slice(0, limit)
@@ -91,7 +99,7 @@ export function showLibrary({ show, episodes }, reload) {
             {
               detail: e.description?.slice(0, 140),
               info: meta(e),
-              badge: e.status === 'ready' ? '予習あり' : '',
+              badge: isReady(e) ? '予習あり' : '',
             },
           ),
         )
@@ -99,6 +107,11 @@ export function showLibrary({ show, episodes }, reload) {
     more.hidden = items.length <= limit;
   }
   search.oninput = () => {
+    limit = 40;
+    render();
+  };
+  readyToggle.onclick = () => {
+    readyOnly = !readyOnly;
     limit = 40;
     render();
   };

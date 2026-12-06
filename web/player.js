@@ -14,7 +14,12 @@ export function leavePlayer() {
   dispose = () => {};
 }
 function load(e) {
-  if (active?.id === e.id && active.audio_url === e.audio_url) return;
+  if (
+    active?.id === e.id &&
+    (active.audio_url === e.audio_url ||
+      (!media.error && (!media.paused || media.currentTime > 0)))
+  )
+    return;
   active = e;
   media.src = e.audio_url;
   media.defaultPlaybackRate = speed;

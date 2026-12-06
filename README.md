@@ -15,7 +15,7 @@
 
 静的なHTML・CSS・JavaScriptをCloudflare Workerから配信します。Cloudflare Accessが全URLを保護し、Workerでも署名・発行元・アプリのAUDを検証します。公開リポジトリに音声、英語の文字起こし、生成済みの予習、APIキーは含めません。
 
-D1に番組、各回の情報、文字起こし、予習を保存します。Workflowsが生成処理を担当し、配信元の時刻付き文字起こし（WebVTT・SRT・Podcast用JSON、Lex Fridmanの公式文字起こし）を優先します。音声認識にはWorkers AIのWhisperを使います。長尺MP3は配信元のRange応答で分割し、フレームごとの再生時間から時刻を引き継ぎます。長尺の分割に対応しない配信形式はエラーを表示します。予習はOpenAI Responses APIのGPT-6.2 Solで生成します。再生時は番組の配信元へ接続します。
+D1に番組、各回の情報、文字起こし、予習を保存します。Workflowsが生成処理を担当し、配信元の時刻付き文字起こし（WebVTT・SRT・Podcast用JSON、Lex Fridmanの公式文字起こし）を優先します。音声認識が必要な回はRSS音声を一度だけ非公開R2（30日で自動削除）へ一時キャッシュし、その同じ音声をフレーム単位で分割してWorkers AIのWhisperに渡し、再生時も同一オリジンのRange配信で返します。予習はOpenAI Responses APIのGPT-6.2 Solで生成します。キャッシュがない回や失効後は番組の配信元へ接続します。
 
 ## 開発とテスト
 

@@ -1,5 +1,6 @@
 import { WorkflowEntrypoint } from 'cloudflare:workers';
 import { download } from './net.js';
+import { cacheAudio } from './audio.js';
 import { parseTranscript, audioPart } from './transcript.js';
 import { makePrimer } from './primer.js';
 const options = {
@@ -63,6 +64,13 @@ export class PrepareEpisode extends WorkflowEntrypoint {
         );
       }
       if (!cached) {
+        const audio = await step.do('Cache episode audio', options, async () => {
+          if (!(await current())) return null;
+          return cacheAudio(this.env, id, source.audio_url, {
+            shouldCommit: async () => Boolean(await current()),
+          });
+        });
+        if (!audio) return;
         const segments = [];
         let offset = 0,
           time = 0;
@@ -72,7 +80,7 @@ export class PrepareEpisode extends WorkflowEntrypoint {
             options,
             async () => {
               if (!(await current())) return null;
-              return audioPart(source, this.env, offset, time);
+              return audioPart(id, audio.size, this.env, offset, time);
             },
           );
           if (!part) return;

@@ -2,6 +2,7 @@ import { highlightedLimit } from '../web/vocabulary.js';
 import { plainText, audibleExpressions } from './text.js';
 import { XMLParser } from 'fast-xml-parser';
 import { download, publicUrl, RequestError } from './net.js';
+import { audioKey, matchesAudioSource } from './audio.js';
 
 export const suggestions = [
   {
@@ -82,7 +83,7 @@ export function parseFeed(xml, base) {
     throw new RequestError('再生できる音声がRSSに見つかりません。');
   return { title: plain(channel.title) || new URL(base).hostname, items };
 }
-export async function syncFeed(db, input, fetcher = fetch) {
+export async function syncFeed(db, input, fetcher = fetch, audio = null) {
   const url = publicUrl(input);
   const { title, items } = parseFeed(
     await download(url, { limit: 12 * 1024 * 1024, fetcher }),
@@ -94,6 +95,18 @@ export async function syncFeed(db, input, fetcher = fetch) {
   const id = Array.from(hash.slice(0, 12), (v) =>
     v.toString(16).padStart(2, '0'),
   ).join('');
+  const staleAudioIds = [];
+  if (audio) {
+    const incoming = new Map(items.map((item) => [item.guid, item.audio]));
+    const { results: existing } = await db
+      .prepare('SELECT id,guid,audio_url FROM episodes WHERE show_id=?')
+      .bind(id)
+      .all();
+    for (const row of existing) {
+      const next = incoming.get(row.guid);
+      if (next && next !== row.audio_url) staleAudioIds.push(row.id);
+    }
+  }
   const batch = [
     db
       .prepare(
@@ -128,6 +141,11 @@ export async function syncFeed(db, input, fetcher = fetch) {
     );
   }
   await db.batch(batch);
+  if (audio && staleAudioIds.length) {
+    await Promise.allSettled(
+      staleAudioIds.map((episodeId) => audio.delete(audioKey(episodeId))),
+    );
+  }
   return { id };
 }
 export async function showPage(db, id) {
@@ -144,7 +162,7 @@ export async function showPage(db, id) {
     .all();
   return { show, episodes };
 }
-export async function episodePage(db, id) {
+export async function episodePage(db, id, env = null) {
   const row = await db
     .prepare(
       'SELECT e.*,s.title show_title FROM episodes e JOIN shows s ON s.id=e.show_id WHERE e.id=?',
@@ -153,6 +171,15 @@ export async function episodePage(db, id) {
     .first();
   if (!row) throw new RequestError('エピソードが見つかりません。', 404);
   const { primer, segments, job, guid, ...episode } = row;
+  if (episode.status === 'ready' && env?.AUDIO) {
+    try {
+      const meta = await env.AUDIO.head(audioKey(id));
+      if (matchesAudioSource(meta, episode.audio_url))
+        episode.audio_url = '/api/episodes/' + encodeURIComponent(id) + '/audio';
+    } catch {
+      /* Fall back to the RSS audio URL when R2 is temporarily unreachable. */
+    }
+  }
   const transcript = JSON.parse(segments) || [];
   const study = JSON.parse(primer);
   if (Array.isArray(study?.vocabulary))

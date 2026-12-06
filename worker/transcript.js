@@ -1,4 +1,5 @@
-import { download, RequestError } from './net.js';
+import { RequestError } from './net.js';
+import { audioKey } from './audio.js';
 
 import { plainText } from './text.js';
 function timestamp(raw) {
@@ -107,33 +108,52 @@ export function mp3Frames(bytes, last) {
     );
   return { data: bytes.subarray(start, p), duration, consumed: p };
 }
-const chunkSize = 4 * 1024 * 1024;
-export async function audioPart(ep, env, offset, time) {
-  const result = await download(ep.audio_url, {
-    headers: { Range: 'bytes=' + offset + '-' + (offset + chunkSize - 1) },
-    limit: 12 * 1024 * 1024,
-    format: 'bytes',
-    withHeaders: true,
+function toBase64(bytes) {
+  if (typeof bytes.toBase64 === 'function') return bytes.toBase64();
+  let binary = '';
+  for (let i = 0; i < bytes.length; i += 0x8000)
+    binary += String.fromCharCode(...bytes.subarray(i, i + 0x8000));
+  return btoa(binary);
+}
+
+const defaultChunkSize = 4 * 1024 * 1024;
+export async function audioPart(
+  id,
+  totalSize,
+  env,
+  offset,
+  time,
+  chunkSize = defaultChunkSize,
+) {
+  const length = Math.min(chunkSize, totalSize - offset);
+  if (length <= 0)
+    throw new RequestError(
+      '保存済みの音声サイズを確認できませんでした。もう一度お試しください。',
+      502,
+    );
+  const object = await env.AUDIO.get(audioKey(id), {
+    range: { offset, length },
   });
-  const range = result.headers
-    .get('content-range')
-    ?.match(/^bytes (\d+)-(\d+)\/(\d+)$/);
-  if (
-    result.status === 206 &&
-    (!range ||
-      Number(range[1]) !== offset ||
-      Number(range[2]) - offset + 1 !== result.data.length)
-  )
-    throw new RequestError('配信元の部分取得が中断されました。', 502);
-  if (offset > 0 && !range)
-    throw new RequestError('配信元で長尺音声を部分取得できません。', 422);
-  const last = !range || Number(range[2]) + 1 >= Number(range[3]);
+  if (!object || object.size !== totalSize) {
+    await object?.body?.cancel();
+    throw new RequestError(
+      '保存済みの音声が見つかりません。もう一度お試しください。',
+      502,
+    );
+  }
+  const bytes = new Uint8Array(await object.arrayBuffer());
+  if (bytes.length !== length)
+    throw new RequestError(
+      '保存済みの音声を読み込めませんでした。もう一度お試しください。',
+      502,
+    );
+  const last = offset + bytes.length >= totalSize;
   const part =
     last && !offset
-      ? { data: result.data, duration: 0, consumed: result.data.length }
-      : mp3Frames(result.data, last);
+      ? { data: bytes, duration: 0, consumed: bytes.length }
+      : mp3Frames(bytes, last);
   const transcription = await env.AI.run('@cf/openai/whisper-large-v3-turbo', {
-    audio: part.data.toBase64(),
+    audio: toBase64(part.data),
     language: 'en',
   });
   if (!Array.isArray(transcription.segments))

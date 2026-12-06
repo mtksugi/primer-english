@@ -242,6 +242,7 @@ async function useEpisode(page, initialState, transcript = segments) {
       json: {
         episode: {
           ...episodes[0],
+          audio_url: state === 'ready' ? '/api/episodes/school/audio' : episodes[0].audio_url,
           status: state,
           error: state === 'failed' ? '生成に失敗しました' : null,
         },
@@ -362,7 +363,7 @@ function silentWav(seconds) {
 
 async function useAudio(page) {
   const body = silentWav(45);
-  await page.route('**/fixture.wav', async (route) => {
+  await page.route(/\/(?:fixture\.wav|api\/episodes\/school\/audio)$/, async (route) => {
     const range = /^bytes=(\d+)-(\d*)$/.exec(
       route.request().headers()['range'] ?? '',
     );

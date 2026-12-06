@@ -19,6 +19,12 @@
   "ai": {
     "binding": "AI"
   },
+  "r2_buckets": [
+    {
+      "binding": "AUDIO",
+      "bucket_name": "primer-english-audio"
+    }
+  ],
   "vars": {
     "TEAM_DOMAIN": "https://mtk11.cloudflareaccess.com",
     "OPENAI_MODEL": "gpt-6.2-sol",

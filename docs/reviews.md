@@ -82,3 +82,7 @@ UIデザイナーの案を採用し、一覧では「予習あり」を英語タ
 独立コードレビューで、`outline` が空・未生成の回での非表示、生成完了時の再描画、章名が空文字・空白だった場合のフォールバック、CSSの適用範囲とコントラスト比（6.56:1）を点検した。テストで2行折り返しが実際に発生しているかの検証不足と、再生中シークのタイミング依存、「最初に戻る」の遷移検証不足の指摘を受け、320px幅での1行・2行の行数確認と決定的なシーク手順に修正した。
 
 独立UIレビューでは、架空の番組・45秒音声を使い、最初の章が17秒から始まる回で変更前後を比較した。WebKit 390pxでは0秒から18秒へ進んだ際の「再生位置」スライダーの縦ずれが48.6pxから0pxに、320px幅での2行章名への遷移も含めた縦ずれが75.0pxから0pxに解消した。Chromium 1280px・WebKit iPhone 13幅での全ブラウザテスト42件とNode.js 24の単体テスト18件が通過した。iPhone幅はエミュレーションで確認した。[変更前](reviews/issue-24/before.png)・[変更後（最初の章の前）](reviews/issue-24/after-before-chapter.png)・[変更後（章再生中）](reviews/issue-24/after-in-chapter.png)
+
+## Issue #28　予習音声の非公開R2一時キャッシュと同一オリジンRange配信
+
+独立コードレビューで、`syncFeed` による音声URL差し替えと進行中 `cacheAudio` の競合、`serveAudio` の `head` → `get` 間のサイズ／ETag変化、`video/mp4` の `Content-Type` と `nosniff` の整合、`working` → `ready` 遷移時のバッファリング中リロード中断の4点を修正した。`customMetadata.audioUrl` での出典一致検証、`If-Range` 対応、`audioPart` のサイズ検証、`episodePage` のR2障害フォールバック、マルチパート時のバッファ解放を追加し、エッジケースを含む単体テストとChromium・WebKitのブラウザテスト全件の通過を確認した。

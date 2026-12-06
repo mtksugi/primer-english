@@ -35,6 +35,46 @@ export function publicUrl(input, base) {
   return url.href;
 }
 
+export async function openPublic(
+  input,
+  { headers, fetcher = fetch, timeout = 50000 } = {},
+) {
+  let url = publicUrl(input);
+  for (let i = 0; i <= 6; i++) {
+    const response = await fetcher(url, {
+      redirect: 'manual',
+      headers,
+      signal: AbortSignal.timeout(timeout),
+    });
+    if ([301, 302, 303, 307, 308].includes(response.status)) {
+      await response.body?.cancel();
+      const location = response.headers.get('location');
+      if (!location) break;
+      url = publicUrl(location, url);
+      continue;
+    }
+    if (!response.ok) {
+      await response.body?.cancel();
+      throw new RequestError(
+        '配信元から取得できませんでした（HTTP ' + response.status + '）。',
+        502,
+      );
+    }
+    return response;
+  }
+  throw new RequestError('配信元の転送先を確認できませんでした。', 502);
+}
+
+export function concatBytes(chunks, total) {
+  const bytes = new Uint8Array(total);
+  let offset = 0;
+  for (const chunk of chunks) {
+    bytes.set(chunk, offset);
+    offset += chunk.length;
+  }
+  return bytes;
+}
+
 export async function download(
   input,
   {
@@ -45,59 +85,34 @@ export async function download(
     withHeaders = false,
   } = {},
 ) {
-  let url = publicUrl(input);
-  for (let i = 0; i <= 6; i++) {
-    const response = await fetcher(url, {
-      redirect: 'manual',
-      headers,
-      signal: AbortSignal.timeout(50000),
-    });
-    if ([301, 302, 303, 307, 308].includes(response.status)) {
-      await response.body?.cancel();
-      const location = response.headers.get('location');
-      if (!location) break;
-      url = publicUrl(location, url);
-      continue;
-    }
-    if (!response.ok)
-      throw new RequestError(
-        '配信元から取得できませんでした（HTTP ' + response.status + '）。',
-        502,
-      );
-    if (Number(response.headers.get('content-length')) > limit) {
-      await response.body?.cancel();
-      throw new RequestError(
-        '配信ファイルが処理できるサイズを超えています。',
-        422,
-      );
-    }
-    const reader = response.body?.getReader();
-    const chunks = [];
-    let size = 0;
-    if (reader)
-      while (true) {
-        const { value, done } = await reader.read();
-        if (done) break;
-        size += value.length;
-        if (size > limit) {
-          await reader.cancel();
-          throw new RequestError(
-            '配信ファイルが処理できるサイズを超えています。',
-            422,
-          );
-        }
-        chunks.push(value);
-      }
-    const bytes = new Uint8Array(size);
-    let offset = 0;
-    for (const chunk of chunks) {
-      bytes.set(chunk, offset);
-      offset += chunk.length;
-    }
-    const data = format === 'bytes' ? bytes : new TextDecoder().decode(bytes);
-    return withHeaders
-      ? { data, headers: response.headers, status: response.status }
-      : data;
+  const response = await openPublic(input, { headers, fetcher });
+  if (Number(response.headers.get('content-length')) > limit) {
+    await response.body?.cancel();
+    throw new RequestError(
+      '配信ファイルが処理できるサイズを超えています。',
+      422,
+    );
   }
-  throw new RequestError('配信元の転送先を確認できませんでした。', 502);
+  const reader = response.body?.getReader();
+  const chunks = [];
+  let size = 0;
+  if (reader)
+    while (true) {
+      const { value, done } = await reader.read();
+      if (done) break;
+      size += value.length;
+      if (size > limit) {
+        await reader.cancel();
+        throw new RequestError(
+          '配信ファイルが処理できるサイズを超えています。',
+          422,
+        );
+      }
+      chunks.push(value);
+    }
+  const bytes = concatBytes(chunks, size);
+  const data = format === 'bytes' ? bytes : new TextDecoder().decode(bytes);
+  return withHeaders
+    ? { data, headers: response.headers, status: response.status }
+    : data;
 }

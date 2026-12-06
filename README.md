@@ -43,13 +43,13 @@ Nodeのテストは一時SQLiteを使います。ブラウザテストは架空�
 
 ### 初回の Cloudflare Workers Builds 設定
 
-Cloudflare ダッシュボードの該当 Worker（`primer-english`）で **Settings > Build** から GitHub リポジトリを接続し、次の設定を行います。
+Cloudflare ダッシュボードの該当 Worker（`primer-english`）で **設定（Settings）> ビルド（Build）** から GitHub リポジトリを接続し、次の設定を行います（`wrangler.jsonc` で `preview_urls: false` を指定しているため、本番環境のみが対象です）。
 
-- **Production branch**: `main`
-- **Builds for non-production branches**: **無効（OFF）**（`wrangler.jsonc` の `preview_urls: false` と単一の本番 D1 構成に合わせ、PR ブランチからの誤デプロイや誤マイグレーションを防ぎます）
-- **Build command**: `npm test`（Node.js 24 はルート直下の `.nvmrc` から自動選択されます）
-- **Deploy command**: `npm run deploy:production`（未適用の D1 マイグレーション適用 → `wrangler deploy`）
-- **Build API Token 権限**: `Workers Scripts: Edit` と `D1: Edit`（自動生成の Build API Token には既定で `D1: Edit` が含まれないため、User API Token に `D1: Edit` を含めて指定します。付与しない場合は **Deploy command** を `npm run deploy` とし、マイグレーション追加時のみ事前に手動で `npm run migrate:remote` を実行します）
+- **本番ブランチ（Production branch）**: `main`
+- **ビルドコマンド（Build command）**: `npm test`（Node.js 24 はルート直下の `.nvmrc` から自動選択されます）
+- **デプロイコマンド（Deploy command）**: `npm run deploy:production`（未適用の D1 マイグレーション適用 → `wrangler deploy`）
+- **非本番ブランチ（Builds for non-production branches）**: プレビュー向けビルド設定がある場合は **無効（OFF）** にします（単一の本番 D1 構成に合わせ、PR ブランチからの誤デプロイや誤マイグレーションを防ぎます）
+- **API トークン権限**: 接続時は既定の「新しいトークンが自動的に作成されます」のまま接続し、接続後に画面右上プロフィールアイコン → **設定** → **API 認証情報** → **API トークン** から作成された `Workers Builds - ...` トークンを編集して、アカウントポリシーに **`D1 Read` / `D1 Write`**（対象アカウントに限定）を追加します。D1 権限を付けない場合は **デプロイコマンド** を `npm run deploy` とし、マイグレーション追加時のみ事前に手動で `npm run migrate:remote` を実行します。
 
 `wrangler d1 migrations apply primer-english --remote` は CI/CD などの非対話環境では確認プロンプトを省略し、自動でバックアップ取得・未適用マイグレーションの適用・失敗時のロールバックを行います。デプロイの成否とログは `main` マージ後のコミット（およびマージ済み PR）の GitHub Checks（Cloudflare Workers Builds）と Cloudflare ダッシュボードから確認できます。
 

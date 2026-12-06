@@ -114,11 +114,11 @@ export function playerView({ episode: e, primer, segments }) {
             (s, i) =>
               '<li data-segment="' +
               i +
-              '"><span class="time">' +
+              '"><button type="button" class="transcript-jump"><span class="time">' +
               clock(s.start) +
               '</span> <span lang="en">' +
               esc(s.text) +
-              '</span></li>',
+              '</span></button></li>',
           )
           .join('') +
         '</ol></details>'
@@ -249,10 +249,17 @@ export function playerView({ episode: e, primer, segments }) {
     media.playbackRate = speed;
     localStorage.setItem('primer-speed', String(speed));
   };
-  for (const target of app.querySelectorAll('[data-vocab]'))
-    target.onclick = () => {
-      seek(vocabulary[target.dataset.vocab].start_sec);
-      void play();
+  function jumpTo(target) {
+    seek(target);
+    void play();
+  }
+  if (list)
+    list.onclick = (event) => {
+      const item = event.target.closest('.transcript-jump')?.closest('[data-segment]');
+      const seg = item && segments[Number(item.dataset.segment)];
+      if (seg) jumpTo(seg.start);
     };
+  for (const target of app.querySelectorAll('[data-vocab]'))
+    target.onclick = () => jumpTo(vocabulary[target.dataset.vocab].start_sec);
   update();
 }

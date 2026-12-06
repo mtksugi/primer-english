@@ -94,3 +94,7 @@ UIデザイナーの案を採用し、一覧では「予習あり」を英語タ
 ## Issue #33　発話の切れ目や一時停止中も文字起こしの現在行ハイライトを保持する
 
 独立コードレビューおよび独立UIレビューで、最初の発話より前の非表示、発話間の無音・音楽区間でのハイライト保持、一時停止中の `timeupdate` によるハイライト・手動スクロール位置の維持、明示的シークおよび「最初に戻る」での再同期、`ended` 時の逆行防止を点検した。初回レビューで指摘された追加テスト内の非同期 `seeked` 待ち競合と自然再生での無音区間通過検証を修正し、「今の話題」の更新も同じ `shouldSyncSelection` 条件にそろえた。再レビューで両担当から承認を得て、Desktop Chrome 1280px・WebKit iPhone 13（390px/320pxエミュレーション含む）の全ブラウザテスト44件およびNode.js 24の単体・DBテスト26件の通過を確認した。
+
+## Issue #32　文字起こしの行をクリック・タップしてその発話の先頭から再生できるようにする
+
+独立コードレビューおよび独立UIレビューで、`<button type="button" class="transcript-jump">` の導入、英語表現ボタンとの共通ジャンプ処理 `jumpTo`、イベント委譲とXSS安全性、時刻部分のリンク調装飾（アクセント色＋下線）、44px以上のタップ領域、`:focus-visible` の `outline-offset: -3px` による欄内視認性、Tab / Enter / Space 操作、320px・390px・横向き844×390・Desktop Chrome 1280pxでの折り返し・コントラスト比を確認し、両担当から承認を得た。Node.js 24の単体・DBテスト26件とPlaywright UIテスト46件（Desktop Chrome・WebKit iPhone 13）が通過した（iPhone幅はエミュレーションで確認）。[変更前](reviews/issue-32/before.png)・[変更後](reviews/issue-32/after.png)

@@ -443,7 +443,7 @@ test.describe('Phase 3 · listening to an episode', () => {
     expect((await speedLabel.boundingBox()).height).toBeGreaterThanOrEqual(44);
     await speed.selectOption('0.8');
     await expect.poll(() => media.evaluate((m) => m.playbackRate)).toBe(0.8);
-    await page.getByRole('button', { name: /blanket ban/ }).click();
+    await page.locator('.vocab-list').getByRole('button', { name: /blanket ban/ }).click();
     await expect
       .poll(() => media.evaluate((m) => m.currentTime))
       .toBeGreaterThanOrEqual(21.8);
@@ -969,4 +969,80 @@ test('keep transcript highlight across silent gaps and pauses without losing scr
   await page.getByRole('button', { name: '最初に戻る' }).click();
   await expect.poll(() => media.evaluate((m) => m.currentTime)).toBe(0);
   await expect(active).toHaveCount(0);
+});
+
+test('click, tap, or keyboard activate transcript lines to play from the utterance start', async ({ page }, testInfo) => {
+  await useEpisode(page, 'ready');
+  await useAudio(page);
+  await page.goto('/#/episodes/school');
+  await page.getByRole('button', { name: '再生する' }).click();
+  const media = page.locator('#media');
+  await expect.poll(() => media.evaluate((m) => !m.paused && m.currentTime > 0)).toBe(true);
+  await page.getByRole('button', { name: '一時停止' }).click();
+  await expect.poll(() => media.evaluate((m) => m.paused)).toBe(true);
+
+  await page.getByText('文字起こし', { exact: true }).click();
+  const list = page.getByRole('list', { name: '時刻付きの文字起こし' });
+  const lineBtn = (seg) => list.locator('button.transcript-jump').filter({ hasText: seg.text });
+
+  // Verify touch target height >= 44px and underlined accent styling on the timestamp.
+  const lineBox = await lineBtn(segments[3]).boundingBox();
+  expect(lineBox.height).toBeGreaterThanOrEqual(44);
+  const timeDecoration = await lineBtn(segments[3]).locator('.time').evaluate(
+    (el) => getComputedStyle(el).textDecorationLine,
+  );
+  expect(timeDecoration).toContain('underline');
+
+  // Clicking a line while paused seeks to its start and starts playback.
+  await lineBtn(segments[3]).click();
+  await expect.poll(() => media.evaluate((m) => !m.paused)).toBe(true);
+  await expect.poll(() => media.evaluate((m) => m.currentTime)).toBeGreaterThanOrEqual(segments[3].start - 0.1);
+  await expect(page.locator('[aria-current="time"]')).toContainText(segments[3].text);
+
+  // Clicking another line while playing jumps to its start and continues playing.
+  await lineBtn(segments[1]).click();
+  await expect.poll(() => media.evaluate((m) => !m.paused)).toBe(true);
+  await expect.poll(() => media.evaluate((m) => m.currentTime)).toBeGreaterThanOrEqual(segments[1].start - 0.1);
+  expect(await media.evaluate((m) => m.currentTime)).toBeLessThan(segments[2].start);
+  await expect(page.locator('[aria-current="time"]')).toContainText(segments[1].text);
+
+  // Pause and verify keyboard navigation (:focus-visible on Chromium) and activation (Enter & Space).
+  await page.getByRole('button', { name: '一時停止' }).click();
+  await expect.poll(() => media.evaluate((m) => m.paused)).toBe(true);
+  const btn5 = lineBtn(segments[5]);
+  if (testInfo.project.name === 'Desktop Chrome') {
+    await lineBtn(segments[4]).focus();
+    await page.keyboard.press('Tab');
+    await expect(btn5).toBeFocused();
+    const focusStyle = await btn5.evaluate((el) => {
+      const style = getComputedStyle(el);
+      const pane = el.closest('.transcript-list').getBoundingClientRect();
+      const box = el.getBoundingClientRect();
+      return {
+        matchesFocusVisible: el.matches(':focus-visible'),
+        offset: style.outlineOffset,
+        insidePane: box.left >= pane.left - 1 && box.right <= pane.right + 1,
+      };
+    });
+    expect(focusStyle.matchesFocusVisible).toBe(true);
+    expect(focusStyle.offset).toBe('-3px');
+    expect(focusStyle.insidePane).toBe(true);
+  }
+  await btn5.press('Enter');
+  await expect.poll(() => media.evaluate((m) => !m.paused)).toBe(true);
+  await expect.poll(() => media.evaluate((m) => m.currentTime)).toBeGreaterThanOrEqual(segments[5].start - 0.1);
+
+  await page.getByRole('button', { name: '一時停止' }).click();
+  await expect.poll(() => media.evaluate((m) => m.paused)).toBe(true);
+  const btn0 = lineBtn(segments[0]);
+  await btn0.focus();
+  await btn0.press('Space');
+  await expect.poll(() => media.evaluate((m) => !m.paused)).toBe(true);
+  await expect.poll(() => media.evaluate((m) => m.currentTime)).toBeLessThan(segments[1].start);
+
+  // Check narrow viewports (390px and 320px) fit without horizontal overflow.
+  for (const width of [390, 320]) {
+    await page.setViewportSize({ width, height: 664 });
+    await fitsViewport(page);
+  }
 });

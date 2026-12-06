@@ -179,19 +179,31 @@ export function playerView({ episode: e, primer, segments }) {
     progress.textContent =
       clock(t) + ' / ' + (duration ? clock(duration) : '–');
     toggle.textContent = media.paused ? '再生' : '一時停止';
-    if (chapter) {
+    const shouldSyncSelection =
+      !event ||
+      !media.paused ||
+      event.type === 'seeked' ||
+      event.type === 'play' ||
+      event.type === 'ended';
+    if (chapter && shouldSyncSelection) {
       const here = outline.findLast((o) => o.start_sec <= t);
       const label = here?.title_ja?.trim();
       const title = label || '–';
       chapter.toggleAttribute('data-empty', !label);
       if (chapterTitle.textContent !== title) chapterTitle.textContent = title;
     }
-    const index = segments.findLastIndex((s) => s.start <= t && s.end > t);
-    const changed = index !== selected;
-    if (changed) {
-      entries[selected]?.removeAttribute('aria-current');
-      entries[index]?.setAttribute('aria-current', 'time');
-      selected = index;
+    let changed = false;
+    if (shouldSyncSelection) {
+      const index = segments.findLastIndex((s) => s.start <= t);
+      // On natural `ended`, only advance forward (never regress on clock rounding).
+      if (event?.type !== 'ended' || index > selected) {
+        changed = index !== selected;
+        if (changed) {
+          entries[selected]?.removeAttribute('aria-current');
+          entries[index]?.setAttribute('aria-current', 'time');
+          selected = index;
+        }
+      }
     }
     if ((changed && !media.paused) || event?.type === 'seeked' || event?.type === 'play')
       followCurrent();

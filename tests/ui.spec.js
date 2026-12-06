@@ -884,3 +884,89 @@ test('keep the player layout steady before the first chapter and across wrapped 
   await expectSteadyLayout();
   await fitsViewport(page);
 });
+
+test('keep transcript highlight across silent gaps and pauses without losing scroll position', async ({ page }) => {
+  const gappedSegments = [
+    { start: 5, end: 6.5, text: 'First utterance after an intro pause.' },
+    { start: 8, end: 18, text: 'Second utterance after a music break.' },
+    { start: 24, end: 30, text: 'Third utterance.' },
+    ...Array.from({ length: 20 }, (_, i) => ({
+      start: 31 + i * 0.5,
+      end: 31.4 + i * 0.5,
+      text: 'Trailing line ' + i + ' to make the transcript list scrollable.',
+    })),
+  ];
+  await useEpisode(page, 'ready', gappedSegments);
+  await useAudio(page);
+  await page.goto('/#/episodes/school');
+  await page.getByRole('button', { name: '再生する' }).click();
+  const media = page.locator('#media');
+  await expect.poll(() => media.evaluate((m) => !m.paused && m.currentTime > 0)).toBe(true);
+  await page.getByRole('button', { name: '一時停止' }).click();
+  await expect.poll(() => media.evaluate((m) => m.paused)).toBe(true);
+  await page.getByText('文字起こし', { exact: true }).click();
+  const list = page.getByRole('list', { name: '時刻付きの文字起こし' });
+  const active = page.locator('[aria-current="time"]');
+  const seekMedia = (target) =>
+    media.evaluate(
+      (m, time) =>
+        new Promise((resolve) => {
+          m.addEventListener('seeked', () => resolve(), { once: true });
+          m.currentTime = time;
+        }),
+      target,
+    );
+
+  // Before the first utterance (t < 5), no row is highlighted.
+  await expect(active).toHaveCount(0);
+
+  // Seek into the first utterance (t = 5.5), then skip forward 10s into the second utterance.
+  await seekMedia(5.5);
+  await expect(active).toHaveCount(1);
+  await expect(active).toContainText(gappedSegments[0].text);
+
+  await page.getByRole('button', { name: '10秒進む' }).click();
+  await expect.poll(() => media.evaluate((m) => m.currentTime)).toBeGreaterThanOrEqual(15);
+  await expect(active).toHaveCount(1);
+  await expect(active).toContainText(gappedSegments[1].text);
+
+  // Seek back into the gap after the first utterance (t = 7) while paused.
+  await seekMedia(7);
+  await expect(active).toHaveCount(1);
+  await expect(active).toContainText(gappedSegments[0].text);
+
+  // Play naturally from t = 5.8 through the gap (t = 6.5..8) into the second utterance (t >= 8).
+  await seekMedia(5.8);
+  await expect(active).toContainText(gappedSegments[0].text);
+  await page.getByRole('button', { name: '再生' }).click();
+  await expect.poll(() => media.evaluate((m) => !m.paused && m.currentTime >= 6.6)).toBe(true);
+  expect(await media.evaluate((m) => m.currentTime)).toBeLessThan(8);
+  await expect(active).toContainText(gappedSegments[0].text);
+  await expect.poll(() => media.evaluate((m) => m.currentTime)).toBeGreaterThanOrEqual(8.1);
+  await expect(active).toContainText(gappedSegments[1].text);
+
+  // Pause, seek into the following gap (t = 20), wait for seeked to settle, and scroll manually.
+  await page.getByRole('button', { name: '一時停止' }).click();
+  await expect.poll(() => media.evaluate((m) => m.paused)).toBe(true);
+  await seekMedia(20);
+  await expect(active).toContainText(gappedSegments[1].text);
+
+  await list.evaluate((el) => { el.scrollTop = 120; });
+  const manualScroll = await list.evaluate((el) => el.scrollTop);
+  expect(manualScroll).toBeGreaterThan(0);
+
+  // Even if the media engine reports a clock nudge backward across a boundary while paused,
+  // neither the highlighted row nor the manual scroll position changes without an explicit seek.
+  await media.evaluate((m) => {
+    Object.defineProperty(m, 'currentTime', { configurable: true, get: () => 4 });
+    m.dispatchEvent(new Event('timeupdate'));
+    delete m.currentTime;
+  });
+  await expect(active).toContainText(gappedSegments[1].text);
+  expect(await list.evaluate((el) => el.scrollTop)).toBe(manualScroll);
+
+  // Explicit seek back to 0:00 (before the first utterance) clears the highlight.
+  await page.getByRole('button', { name: '最初に戻る' }).click();
+  await expect.poll(() => media.evaluate((m) => m.currentTime)).toBe(0);
+  await expect(active).toHaveCount(0);
+});

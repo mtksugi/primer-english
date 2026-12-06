@@ -1,13 +1,11 @@
 import { DatabaseSync } from 'node:sqlite';
-import { readFileSync } from 'node:fs';
+import { readdirSync, readFileSync } from 'node:fs';
 export function database() {
   const engine = new DatabaseSync(':memory:');
-  engine.exec(
-    readFileSync(
-      new URL('../migrations/0001_library.sql', import.meta.url),
-      'utf8',
-    ),
-  );
+  const dir = new URL('../migrations/', import.meta.url);
+  for (const file of readdirSync(dir).filter((f) => f.endsWith('.sql')).sort()) {
+    engine.exec(readFileSync(new URL(file, dir), 'utf8'));
+  }
   function prepare(sql, values = []) {
     const q = engine.prepare(sql);
     return {

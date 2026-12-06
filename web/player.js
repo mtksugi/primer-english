@@ -1,9 +1,13 @@
-import { app, esc, heading, back, button, clock } from './view.js';
+import { app, esc, heading, back, button, clock, request } from './view.js';
 
 const media = document.querySelector('#media');
 let active = null;
 let dispose = () => {};
 let playError = '';
+let runStart = null;
+let lastPos = 0;
+let listened = 0;
+let pendingPlay = Promise.resolve();
 let speed = Number(localStorage.getItem('primer-speed') || 1);
 const skipSeconds = 10;
 const speeds = [0.7, 0.8, 0.9, 1, 1.2];
@@ -21,6 +25,9 @@ function load(e) {
   )
     return;
   active = e;
+  runStart = null;
+  lastPos = 0;
+  listened = 0;
   media.src = e.audio_url;
   media.defaultPlaybackRate = speed;
   media.playbackRate = speed;
@@ -56,9 +63,49 @@ function seek(target) {
     : active?.duration;
   const next = Math.max(0, duration ? Math.min(target, duration) : target);
   if (!Number.isFinite(next)) return;
+  if (next !== media.currentTime && !media.paused)
+    flushListened(media.currentTime);
   // WebKit can leave a seek to the endpoint marked as playing.
   if (next === media.duration && !media.paused) media.pause();
   media.currentTime = next;
+}
+function flushListened(pos = lastPos) {
+  if (runStart === null) return;
+  listened += Math.max(0, pos - runStart);
+  runStart = null;
+}
+media.addEventListener('play', () => {
+  runStart = media.currentTime;
+  lastPos = media.currentTime;
+});
+media.addEventListener('seeking', () => flushListened(lastPos));
+media.addEventListener('seeked', () => {
+  lastPos = media.currentTime;
+  if (!media.paused) runStart = media.currentTime;
+});
+media.addEventListener('timeupdate', () => {
+  if (!media.paused && !media.seeking) lastPos = media.currentTime;
+});
+media.addEventListener('pause', () => flushListened(media.currentTime));
+media.addEventListener('ended', () => {
+  const target = active;
+  const duration = Number.isFinite(media.duration)
+    ? media.duration
+    : target?.duration || 0;
+  flushListened(duration || media.currentTime);
+  const completed = listened;
+  listened = 0;
+  lastPos = 0;
+  if (target && (duration > 0 ? completed >= duration * 0.5 : completed > 0)) {
+    const work = request(
+      'episodes/' + encodeURIComponent(target.id) + '/played',
+      {},
+    ).catch(() => {});
+    pendingPlay = pendingPlay.then(() => work, () => work);
+  }
+});
+export function waitPendingPlay() {
+  return pendingPlay;
 }
 const rewind = () => seek(media.currentTime - skipSeconds);
 const forward = () => seek(media.currentTime + skipSeconds);

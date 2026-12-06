@@ -31,11 +31,13 @@ const episodes = [
   audio_url: '/fixture.wav',
   status: 'new',
   error: null,
+  play_count: 0,
 }));
 
 // Each test starts with its own account and episode state. Unknown API requests fail the test.
 async function useLibrary(page, { registerFails = false } = {}) {
   const shows = [{ ...show }];
+  const libraryEpisodes = episodes.map((entry) => ({ ...entry }));
   await page.route('**/api/**', async (route) => {
     const path = new URL(route.request().url()).pathname;
     const method = route.request().method();
@@ -68,17 +70,24 @@ async function useLibrary(page, { registerFails = false } = {}) {
       return route.fulfill({
         json: {
           show: current,
-          episodes: current.id === show.id ? episodes : [],
+          episodes: current.id === show.id ? libraryEpisodes : [],
         },
       });
     }
-    const selected = episodes.find(
+    const selected = libraryEpisodes.find(
       (entry) => path === '/api/episodes/' + entry.id,
     );
     if (selected && method === 'GET') {
       return route.fulfill({
         json: { episode: selected, primer: null, segments: [] },
       });
+    }
+    const played = libraryEpisodes.find(
+      (entry) => path === '/api/episodes/' + entry.id + '/played',
+    );
+    if (played && method === 'POST') {
+      played.play_count += 1;
+      return route.fulfill({ json: { play_count: played.play_count } });
     }
     throw new Error('Unexpected API request: ' + method + ' ' + path);
   });
@@ -1106,6 +1115,90 @@ test('click, tap, or keyboard activate transcript lines to play from the utteran
   await expect.poll(() => media.evaluate((m) => m.currentTime)).toBeLessThan(segments[1].start);
 
   // Check narrow viewports (390px and 320px) fit without horizontal overflow.
+  for (const width of [390, 320]) {
+    await page.setViewportSize({ width, height: 664 });
+    await fitsViewport(page);
+  }
+});
+
+test('track episode play counts in episode list across full replays and ignore partial tail plays', async ({
+  page,
+}) => {
+  await useLibrary(page);
+  const shortWav = silentWav(4);
+  await page.route(/\/fixture\.wav$/, (route) =>
+    route.fulfill({
+      contentType: 'audio/wav',
+      headers: { 'accept-ranges': 'bytes' },
+      body: shortWav,
+    }),
+  );
+
+  await page.goto('/#/shows/bbc');
+  const episodeList = page.locator('.episode-list');
+  const firstRow = episodeList.getByRole('link', { name: /Is technology changing how we learn/ });
+  const secondRow = episodeList.getByRole('link', { name: /Archive discussion 1\b/ });
+  await expect(firstRow).toContainText('再生 0回');
+  await expect(secondRow).toContainText('再生 0回');
+
+  // 1st playthrough (with a mid-way pause & resume) -> increments only the played episode to 1回.
+  await firstRow.click();
+  await page.getByRole('button', { name: 'そのまま聴く' }).click();
+  const media = page.locator('#media');
+  await expect.poll(() => media.evaluate((m) => !m.paused && m.currentTime > 0.3)).toBe(true);
+  await page.getByRole('button', { name: '一時停止' }).click();
+  await expect.poll(() => media.evaluate((m) => m.paused)).toBe(true);
+  await page.getByRole('button', { name: '再生' }).click();
+  await expect.poll(() => media.evaluate((m) => m.ended)).toBe(true);
+
+  await page.getByRole('link', { name: /エピソードに戻る/ }).click();
+  await page.getByRole('link', { name: /6 Minute English/ }).click();
+  await expect(firstRow).toContainText('再生 1回');
+  await expect(secondRow).toContainText('再生 0回');
+
+  // 2nd playthrough from start to end -> increments to 2回 and persists across reload.
+  await firstRow.click();
+  await page.getByRole('button', { name: 'そのまま聴く' }).click();
+  await expect.poll(() => media.evaluate((m) => !m.paused && m.currentTime > 0.2)).toBe(true);
+  await expect.poll(() => media.evaluate((m) => m.ended)).toBe(true);
+
+  await page.getByRole('link', { name: /エピソードに戻る/ }).click();
+  await page.getByRole('link', { name: /6 Minute English/ }).click();
+  await expect(firstRow).toContainText('再生 2回');
+  await page.reload();
+  await expect(firstRow).toContainText('再生 2回');
+  await expect(secondRow).toContainText('再生 0回');
+
+  // Partial tail play (< 50% of 4s duration) does not increment play count.
+  await firstRow.click();
+  await page.getByRole('button', { name: 'そのまま聴く' }).click();
+  await media.evaluate(
+    (m) =>
+      new Promise((resolve) => {
+        const stopAtMeta = () => {
+          m.pause();
+          resolve();
+        };
+        if (m.readyState >= 1) stopAtMeta();
+        else m.addEventListener('loadedmetadata', stopAtMeta, { once: true });
+      }),
+  );
+  await expect.poll(() => media.evaluate((m) => m.paused)).toBe(true);
+  expect(await media.evaluate((m) => m.currentTime)).toBeLessThan(1.0);
+  await media.evaluate(
+    (m) =>
+      new Promise((resolve) => {
+        m.addEventListener('seeked', () => resolve(), { once: true });
+        m.currentTime = 3.5;
+      }),
+  );
+  await page.getByRole('button', { name: '再生' }).click();
+  await expect.poll(() => media.evaluate((m) => m.ended)).toBe(true);
+
+  await page.getByRole('link', { name: /エピソードに戻る/ }).click();
+  await page.getByRole('link', { name: /6 Minute English/ }).click();
+  await expect(firstRow).toContainText('再生 2回');
+
   for (const width of [390, 320]) {
     await page.setViewportSize({ width, height: 664 });
     await fitsViewport(page);

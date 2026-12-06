@@ -102,3 +102,7 @@ UIデザイナーの案を採用し、一覧では「予習あり」を英語タ
 ## Issue #22　エピソード一覧で「予習あり」の回だけに絞り込む
 
 独立コードレビューおよび独立UIレビューで、`isReady` による「予習あり」バッジと絞り込み条件の一箇所管理、検索語との併用・解除時の検索語保持、番組単位の絞り込み状態保持、`aria-pressed` とアクセント色のコントラスト比（未押下15.85:1・押下8.75:1）、44pxタップ領域、キーボード操作とフォーカス枠、320px・390px・Desktop Chrome 1280pxでの折り返しなしを確認し、両担当から承認を得た（テストの待機と0件時表示の検証整理も反映済み）。Node.js 24の単体・DBテスト26件とPlaywright UIテスト48件（Desktop Chrome・WebKit iPhone 13）が通過した（iPhone幅はエミュレーションで確認）。[変更前](reviews/issue-22/before.png)・[変更後](reviews/issue-22/after.png)
+
+## Issue #23　エピソード一覧で各回の再生回数を確認できるようにする
+
+独立コードレビューおよび独立UIレビューで、`migrations/0002_play_count.sql` のD1互換性、`syncFeed` での再生回数保持、原子的な `recordPlay` とCSRF・認証保護、`timeupdate` 抑制環境（iOS画面ロック中）でも正確な完了計測と二重加算防止、画面遷移直後の完了POST待機（`waitPendingPlay`）、日付・再生時間がない回や320px・390px・1280pxでの折り返し・コントラスト比（`.row-meta` 6.56:1）を点検し、両担当から承認を得た。Node.js 24の単体・DBテスト28件とPlaywright UIテスト50件（Desktop Chrome・WebKit iPhone 13）が通過した（iPhone幅はエミュレーションで確認）。[変更前](reviews/issue-23/before.png)・[変更後](reviews/issue-23/after.png)

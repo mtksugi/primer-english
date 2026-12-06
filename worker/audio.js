@@ -1,7 +1,9 @@
 import { concatBytes, openPublic, RequestError } from './net.js';
+import { findMp3TrimRange } from './transcript.js';
 
 export const audioKey = (id) => 'audio/' + id;
 export const maxAudioBytes = 128 * 1024 * 1024;
+export const maxTrimBytes = 24 * 1024 * 1024;
 const partSize = 5 * 1024 * 1024;
 const validAudioType = /^audio\/[a-z0-9.+-]+$/;
 
@@ -140,6 +142,90 @@ export async function cacheAudio(
     await Promise.allSettled([reader?.cancel(error), upload?.abort()]);
     throw error;
   }
+}
+
+export function readTrimMeta(meta, audioUrl) {
+  if (!matchesAudioSource(meta, audioUrl) || meta.customMetadata?.trimmed !== '1')
+    return null;
+  const trimStartSec = Number(meta.customMetadata.trimStartSec);
+  const trimEndSec = Number(meta.customMetadata.trimEndSec);
+  const contentStart = Number(meta.customMetadata.contentStart);
+  const contentEnd = Number(meta.customMetadata.contentEnd);
+  if (
+    !Number.isFinite(trimStartSec) ||
+    !Number.isFinite(trimEndSec) ||
+    trimEndSec <= trimStartSec ||
+    !Number.isInteger(contentStart) ||
+    !Number.isInteger(contentEnd) ||
+    contentStart < 0 ||
+    contentEnd < contentStart
+  )
+    return null;
+  return {
+    trimStartSec,
+    trimEndSec,
+    contentStart,
+    contentEnd,
+    duration: Math.round(trimEndSec - trimStartSec),
+  };
+}
+
+export async function trimCachedAudio(
+  env,
+  id,
+  audioUrl,
+  startSec,
+  endSec,
+  {
+    contentRange = { start: 0, end: 0 },
+    shouldCommit = async () => true,
+    maxBytes = maxTrimBytes,
+    trimOptions,
+  } = {},
+) {
+  if (!env?.AUDIO) return null;
+  const key = audioKey(id);
+  const meta = await env.AUDIO.head(key);
+  if (!matchesAudioSource(meta, audioUrl)) return null;
+  const existing = readTrimMeta(meta, audioUrl);
+  if (existing) return existing;
+  if (meta.size > maxBytes) return null;
+  const object = await env.AUDIO.get(key);
+  if (!matchesAudioSource(object, audioUrl)) {
+    await object?.body?.cancel();
+    return null;
+  }
+  const existingOnGet = readTrimMeta(object, audioUrl);
+  if (existingOnGet) {
+    await object.body?.cancel();
+    return existingOnGet;
+  }
+  if (object.size > maxBytes) {
+    await object.body?.cancel();
+    return null;
+  }
+  const bytes = new Uint8Array(await object.arrayBuffer());
+  const range = findMp3TrimRange(bytes, startSec, endSec, trimOptions);
+  if (!range) return null;
+  if (!(await shouldCommit())) return null;
+  await env.AUDIO.put(key, bytes.subarray(range.startByte, range.endByte), {
+    httpMetadata: { contentType: 'audio/mpeg' },
+    customMetadata: {
+      audioUrl,
+      trimmed: '1',
+      trimStartSec: String(range.trimStartSec),
+      trimEndSec: String(range.trimEndSec),
+      contentStart: String(contentRange.start),
+      contentEnd: String(contentRange.end),
+    },
+  });
+  return {
+    trimStartSec: range.trimStartSec,
+    trimEndSec: range.trimEndSec,
+    contentStart: contentRange.start,
+    contentEnd: contentRange.end,
+    duration: Math.round(range.trimEndSec - range.trimStartSec),
+  };
 }
 
 function fallback(audioUrl) {

@@ -53,7 +53,7 @@ Cloudflare ダッシュボードの該当 Worker（`primer-english`）で **設�
 
 `wrangler d1 migrations apply primer-english --remote` は CI/CD などの非対話環境では確認プロンプトを省略し、自動でバックアップ取得・未適用マイグレーションの適用・失敗時のロールバックを行います。デプロイの成否とログは `main` マージ後のコミット（およびマージ済み PR）の GitHub Checks（Cloudflare Workers Builds）と Cloudflare ダッシュボードから確認できます。
 
-手動で更新する場合は、テスト後に次を実行します。
+手動で更新する場合は、テストが通ってから次のコマンドを実行します。
 
 ```sh
 npm run deploy:production

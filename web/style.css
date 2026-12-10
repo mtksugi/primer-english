@@ -420,16 +420,32 @@ button.speaker.speaking { color: white; background: var(--accent); }
   display: flex;
   align-items: center;
   flex-wrap: wrap;
-  gap: .5rem;
-  margin-top: .45rem;
+  gap: .5rem .75rem;
+  margin-top: .5rem;
+  margin-bottom: .55rem;
 }
+.goal-form > * + * { margin-top: 0; }
 .goal-input-wrap {
   display: inline-flex;
   align-items: center;
   gap: .35rem;
   font-size: .88rem;
+  white-space: nowrap;
 }
-.goal-input { width: 5.5rem; }
+.goal-input {
+  width: 5.5rem;
+  height: 44px;
+}
+.goal-actions {
+  display: inline-flex;
+  align-items: center;
+  gap: .4rem;
+  flex-shrink: 0;
+}
+.goal-save, .goal-cancel {
+  white-space: nowrap;
+  flex-shrink: 0;
+}
 .goal-error {
   margin-top: .35rem;
   color: var(--warning);

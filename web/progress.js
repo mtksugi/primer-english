@@ -328,8 +328,10 @@ function renderStrip() {
         '"><span>時間</span><span class="meta goal-daily-hint">' +
         esc(dailyMinutesHint(Number(goalDraft || goalHours))) +
         '</span></label>' +
+        '<div class="goal-actions">' +
         '<button type="submit" class="primary goal-save">保存</button>' +
         '<button type="button" class="quiet goal-cancel">キャンセル</button>' +
+        '</div>' +
         '</form>' +
         (goalError ? '<p class="goal-error" role="alert">' + esc(goalError) + '</p>' : '')
       : '') +

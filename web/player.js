@@ -1,15 +1,19 @@
 import { app, esc, heading, back, button, clock, request } from './view.js';
+import { formatDelta, refreshProgress } from './progress.js';
 
 const media = document.querySelector('#media');
 let active = null;
 let dispose = () => {};
 let playError = '';
+let listenFeedback = '';
 let runStart = null;
 let lastPos = 0;
 let listened = 0;
+let unsentListened = 0;
 let pendingPlay = Promise.resolve();
 let speed = Number(localStorage.getItem('primer-speed') || 1);
 const skipSeconds = 10;
+const partialFlushSeconds = 30;
 const speeds = [0.7, 0.8, 0.9, 1, 1.2];
 if (!speeds.includes(speed)) speed = 1;
 
@@ -17,21 +21,73 @@ export function leavePlayer() {
   dispose();
   dispose = () => {};
 }
+function sendListening(
+  target,
+  { listenedSec, completed, totalSessionSec = 0, keepalive = false },
+) {
+  if (!target) return;
+  const payload = { completed };
+  if (Number.isFinite(listenedSec) && listenedSec >= 0) {
+    payload.listened_sec = Math.round(listenedSec);
+  }
+  const run = async () => {
+    try {
+      const res = await request(
+        'episodes/' + encodeURIComponent(target.id) + '/played',
+        payload,
+        keepalive ? { keepalive: true } : {},
+      );
+      if (typeof res?.play_count === 'number' && active?.id === target.id) {
+        active.play_count = res.play_count;
+      }
+      const summary = await refreshProgress();
+      if (completed && active?.id === target.id && media.paused) {
+        const added = formatDelta(
+          totalSessionSec || listenedSec || target.duration || 0,
+        );
+        const todayPart = summary
+          ? '（今日 ' + formatDelta(summary.today_seconds) + '）'
+          : '';
+        listenFeedback = 'お疲れさま！ +' + added + todayPart;
+      }
+      media.dispatchEvent(new Event('playbackfeedback'));
+    } catch {
+      if (!completed && active?.id === target.id && listenedSec > 0) {
+        unsentListened += listenedSec;
+      }
+    }
+  };
+  pendingPlay = pendingPlay.then(run, run);
+}
+function flushPartial(target = active, { keepalive = false } = {}) {
+  if (!target || unsentListened < partialFlushSeconds) return;
+  const sec = Math.round(unsentListened);
+  unsentListened = 0;
+  sendListening(target, { listenedSec: sec, completed: false, keepalive });
+}
 function load(e) {
   if (
     active?.id === e.id &&
     (active.audio_url === e.audio_url ||
       (!media.error && (!media.paused || media.currentTime > 0)))
-  )
+  ) {
+    if (typeof e.play_count === 'number') active.play_count = e.play_count;
     return;
+  }
+  if (active && active.id !== e.id) {
+    flushListened(media.currentTime);
+    flushPartial(active);
+  }
   active = e;
   runStart = null;
   lastPos = 0;
   listened = 0;
+  unsentListened = 0;
   media.src = e.audio_url;
   media.defaultPlaybackRate = speed;
   media.playbackRate = speed;
   playError = '';
+  listenFeedback = '';
   if (navigator.mediaSession && typeof MediaMetadata !== 'undefined') {
     navigator.mediaSession.metadata = new MediaMetadata({
       title: e.title,
@@ -71,10 +127,13 @@ function seek(target) {
 }
 function flushListened(pos = lastPos) {
   if (runStart === null) return;
-  listened += Math.max(0, pos - runStart);
+  const delta = Math.max(0, pos - runStart);
+  listened += delta;
+  unsentListened += delta;
   runStart = null;
 }
 media.addEventListener('play', () => {
+  listenFeedback = '';
   runStart = media.currentTime;
   lastPos = media.currentTime;
 });
@@ -86,22 +145,38 @@ media.addEventListener('seeked', () => {
 media.addEventListener('timeupdate', () => {
   if (!media.paused && !media.seeking) lastPos = media.currentTime;
 });
-media.addEventListener('pause', () => flushListened(media.currentTime));
+media.addEventListener('pause', () => {
+  flushListened(media.currentTime);
+  if (!media.ended) flushPartial(active);
+});
+document.addEventListener('visibilitychange', () => {
+  if (document.visibilityState === 'hidden' && active) {
+    if (!media.paused && !media.seeking) {
+      flushListened(media.currentTime);
+      runStart = media.currentTime;
+    }
+    flushPartial(active, { keepalive: true });
+  }
+});
 media.addEventListener('ended', () => {
   const target = active;
   const duration = Number.isFinite(media.duration)
     ? media.duration
     : target?.duration || 0;
   flushListened(duration || media.currentTime);
-  const completed = listened;
+  const completedSession = listened;
+  const unsent = Math.round(unsentListened);
   listened = 0;
+  unsentListened = 0;
   lastPos = 0;
-  if (target && (duration > 0 ? completed >= duration * 0.5 : completed > 0)) {
-    const work = request(
-      'episodes/' + encodeURIComponent(target.id) + '/played',
-      {},
-    ).catch(() => {});
-    pendingPlay = pendingPlay.then(() => work, () => work);
+  if (target && (duration > 0 ? completedSession >= duration * 0.5 : completedSession > 0)) {
+    sendListening(target, {
+      listenedSec: unsent,
+      completed: true,
+      totalSessionSec: Math.round(completedSession),
+    });
+  } else if (target && unsent >= partialFlushSeconds) {
+    sendListening(target, { listenedSec: unsent, completed: false });
   }
 });
 export function waitPendingPlay() {
@@ -147,7 +222,9 @@ export function playerView({ episode: e, primer, segments }) {
     (outline.length ? '<dl id="chapter"><dt>今の話題</dt><dd></dd></dl>' : '') +
     '<label class="field">再生位置<input id="seek" type="range" min="0" step="0.1" value="0"></label>' +
     '<div class="toolbar"><p class="time" id="progress"></p>' +
+    '<p class="meta" id="episode-plays"></p>' +
     button('restart', '最初に戻る', 'quiet') + '</div>' +
+    '<p class="listen-feedback" role="status" id="listen-feedback"></p>' +
     '<label class="field">再生速度<select id="speed">' +
     speeds
       .map((s) => '<option value="' + s + '">' + s.toFixed(1) + '倍</option>')
@@ -197,6 +274,8 @@ export function playerView({ episode: e, primer, segments }) {
   const slider = find('seek'),
     toggle = find('toggle'),
     progress = find('progress'),
+    episodePlays = find('episode-plays'),
+    listenFeedbackEl = find('listen-feedback'),
     chapter = find('chapter'),
     chapterTitle = chapter?.querySelector('dd'),
     feedback = find('feedback');
@@ -225,6 +304,9 @@ export function playerView({ episode: e, primer, segments }) {
     slider.setAttribute('aria-valuetext', clock(t));
     progress.textContent =
       clock(t) + ' / ' + (duration ? clock(duration) : '–');
+    episodePlays.textContent =
+      'この回 ' + Number(active?.play_count || 0) + '回再生';
+    listenFeedbackEl.textContent = listenFeedback;
     toggle.textContent = media.paused ? '再生' : '一時停止';
     const shouldSyncSelection =
       !event ||

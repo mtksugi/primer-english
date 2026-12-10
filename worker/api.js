@@ -8,7 +8,16 @@ import {
   recordPlay,
 } from './library.js';
 import { serveAudio } from './audio.js';
+import { progressSummary } from './progress.js';
 import { RequestError } from './net.js';
+
+async function readJson(request) {
+  try {
+    return await request.json();
+  } catch {
+    throw new RequestError('リクエストの形式が正しくありません。', 400);
+  }
+}
 
 export async function api(request, env) {
   const url = new URL(request.url);
@@ -31,6 +40,8 @@ export async function api(request, env) {
   )
     throw new RequestError('未対応の操作です。', 405);
   if (isAudio) return serveAudio(request, env, id);
+  if (resource === 'progress' && !id && !action && !post)
+    return progressSummary(env.DB);
   if (resource === 'review' && !id && !action && !post)
     return reviewPage(
       env.DB,
@@ -63,7 +74,7 @@ export async function api(request, env) {
   if (resource === 'episodes' && id && post && action === 'prepare')
     return startPreparation(env, id);
   if (resource === 'episodes' && id && post && action === 'played')
-    return recordPlay(env.DB, id);
+    return recordPlay(env.DB, id, await readJson(request));
   if (resource === 'episodes' && id && !action && !post) {
     await reconcile(env, id);
     return episodePage(env.DB, id, env);

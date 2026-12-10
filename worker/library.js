@@ -1,8 +1,13 @@
-import { highlightedLimit } from '../web/vocabulary.js';
-import { plainText, audibleExpressions } from './text.js';
+import {
+  plainText,
+  audibleExpressions,
+  highlightedExpressions,
+  AUDIBLE_SOURCES_SQL,
+} from './text.js';
 import { XMLParser } from 'fast-xml-parser';
 import { download, publicUrl, RequestError } from './net.js';
 import { audioKey, matchesAudioSource } from './audio.js';
+import { recordListening } from './progress.js';
 
 export const suggestions = [
   {
@@ -163,15 +168,8 @@ export async function showPage(db, id) {
     .all();
   return { show, episodes };
 }
-export async function recordPlay(db, id) {
-  const row = await db
-    .prepare(
-      'UPDATE episodes SET play_count = play_count + 1 WHERE id=? RETURNING play_count',
-    )
-    .bind(id)
-    .first();
-  if (!row) throw new RequestError('エピソードが見つかりません。', 404);
-  return { play_count: row.play_count };
+export function recordPlay(db, id, body = {}, now = Date.now()) {
+  return recordListening(db, id, body, now);
 }
 export async function episodePage(db, id, env = null) {
   const row = await db
@@ -219,17 +217,13 @@ export async function reviewPage(db, page, after = null) {
       ${window}
     )
     SELECT p.id, p.title, s.title AS show_title, p.primer->'$.vocabulary' AS vocabulary,
-      (SELECT json_group_array(json(seg.value)) FROM json_each(p.segments) seg
-       WHERE seg.value->>'$.start' IN
-         (SELECT word.value->>'$.start_sec' FROM json_each(p.primer,'$.vocabulary') word)
-      ) AS sources
+      ${AUDIBLE_SOURCES_SQL} AS sources
     FROM page JOIN episodes p ON p.id=page.id JOIN shows s ON s.id=p.show_id
     ORDER BY ${byId ? 'page.id' : 'page.published DESC, page.id'}
   `).bind(...bounds).all();
   const episodes = results.slice(0, size).map(({ vocabulary, sources, ...episode }) => ({
     ...episode,
-    expressions: audibleExpressions(JSON.parse(vocabulary) ?? [], JSON.parse(sources))
-      .slice(0, highlightedLimit)
+    expressions: highlightedExpressions(vocabulary, sources)
       .map(({ term, meaning_ja }) => ({ term, meaning_ja })),
   })).filter(e => e.expressions.length);
   if (byId) return { episodes, next: results.length > size ? results[size - 1].id : null };

@@ -34,13 +34,55 @@ const episodes = [
   play_count: 0,
 }));
 
+function buildMockDays(todaySeconds = 0, activePastDays = 0) {
+  const days = [];
+  const base = Date.parse('2026-12-10T00:00:00Z');
+  for (let i = 83; i >= 0; i--) {
+    const date = new Date(base - i * 86400000).toISOString().slice(0, 10);
+    const seconds = i === 0 ? todaySeconds : i <= activePastDays ? 600 : 0;
+    const level =
+      seconds <= 0 ? 0 : seconds < 300 ? 1 : seconds < 900 ? 2 : seconds < 1800 ? 3 : 4;
+    days.push({ date, seconds, level });
+  }
+  return days;
+}
+
 // Each test starts with its own account and episode state. Unknown API requests fail the test.
-async function useLibrary(page, { registerFails = false } = {}) {
+async function useLibrary(
+  page,
+  { registerFails = false, initialProgress = null } = {},
+) {
   const shows = [{ ...show }];
   const libraryEpisodes = episodes.map((entry) => ({ ...entry }));
+  const progressState = {
+    today: '2026-12-10',
+    total_seconds: initialProgress?.total_seconds ?? 0,
+    today_seconds: initialProgress?.today_seconds ?? 0,
+    week_seconds: initialProgress?.week_seconds ?? 0,
+    total_plays: initialProgress?.total_plays ?? 0,
+    streak_days: initialProgress?.streak_days ?? 0,
+    expression_count: initialProgress?.expression_count ?? 0,
+    annual_goal_seconds: 150 * 3600,
+    days:
+      initialProgress?.days ??
+      buildMockDays(
+        initialProgress?.today_seconds ?? 0,
+        initialProgress?.activePastDays ?? 0,
+      ),
+  };
   await page.route('**/api/**', async (route) => {
     const path = new URL(route.request().url()).pathname;
     const method = route.request().method();
+    if (path === '/api/progress' && method === 'GET') {
+      return route.fulfill({ json: progressState });
+    }
+    if (path === '/api/progress/goal' && method === 'POST') {
+      const { hours } = route.request().postDataJSON() || {};
+      progressState.annual_goal_seconds = Number(hours) * 3600;
+      return route.fulfill({
+        json: { annual_goal_seconds: progressState.annual_goal_seconds },
+      });
+    }
     if (path === '/api/shows' && method === 'GET') {
       return route.fulfill({
         json: {
@@ -86,7 +128,23 @@ async function useLibrary(page, { registerFails = false } = {}) {
       (entry) => path === '/api/episodes/' + entry.id + '/played',
     );
     if (played && method === 'POST') {
-      played.play_count += 1;
+      const body = route.request().postDataJSON() || {};
+      const completed = body.completed !== false;
+      const added = Math.max(0, Math.round(Number(body.listened_sec || 0)));
+      if (completed) {
+        played.play_count += 1;
+        progressState.total_plays += 1;
+      }
+      if (added > 0) {
+        progressState.total_seconds += added;
+        progressState.today_seconds += added;
+        progressState.week_seconds += added;
+        const todayCell = progressState.days.at(-1);
+        todayCell.seconds += added;
+        todayCell.level =
+          todayCell.seconds < 300 ? 1 : todayCell.seconds < 900 ? 2 : todayCell.seconds < 1800 ? 3 : 4;
+        if (progressState.streak_days === 0) progressState.streak_days = 1;
+      }
       return route.fulfill({ json: { play_count: played.play_count } });
     }
     throw new Error('Unexpected API request: ' + method + ' ' + path);
@@ -1203,4 +1261,109 @@ test('track episode play counts in episode list across full replays and ignore p
     await page.setViewportSize({ width, height: 664 });
     await fitsViewport(page);
   }
+});
+
+test('show listening progress strip on the player, expand heatmap detail, and celebrate milestones once', async ({
+  page,
+}) => {
+  await useLibrary(page, {
+    initialProgress: {
+      total_seconds: 3598, // 59m58s -> crossing 1h after 4s playback
+      today_seconds: 0,
+      week_seconds: 1800,
+      total_plays: 0,
+      streak_days: 2,
+      expression_count: 18,
+      activePastDays: 2,
+    },
+  });
+  const shortWav = silentWav(4);
+  await page.route(/\/fixture\.wav$/, (route) =>
+    route.fulfill({
+      contentType: 'audio/wav',
+      headers: { 'accept-ranges': 'bytes' },
+      body: shortWav,
+    }),
+  );
+
+  // Open the player directly (typical workflow when repeating one episode across days).
+  await page.goto('/#/play/school');
+  const trigger = page.locator('.progress-trigger');
+  await expect(trigger).toBeVisible();
+  await expect(trigger).toContainText('累計 59分');
+  await expect(trigger).toContainText('表現 18');
+  expect((await trigger.boundingBox()).height).toBeGreaterThanOrEqual(44);
+  await expect(page.locator('#episode-plays')).toHaveText('この回 0回再生');
+  await expect(page.locator('.celebration-card')).toHaveCount(0);
+
+  // Open detail panel via keyboard Enter and verify focus stays on trigger.
+  await trigger.focus();
+  await page.keyboard.press('Enter');
+  const detail = page.locator('#progress-detail');
+  await expect(detail).toBeVisible();
+  await expect(trigger).toBeFocused();
+  await expect(detail).toContainText('年間目標 150時間');
+  await expect(detail).toContainText('連続');
+  await expect(detail.locator('.heatmap-grid .grass-cell:not(.is-pad)')).toHaveCount(84);
+
+  // Edit annual goal inline: check 320px fit, Escape closes editor only, then save updated goal.
+  const editToggle = detail.getByRole('button', { name: '年間目標を変更' });
+  await editToggle.click();
+  const goalInput = detail.locator('.goal-input');
+  await expect(goalInput).toBeFocused();
+  await expect(detail.locator('.goal-daily-hint')).toHaveText('（1日約25分）');
+  await page.setViewportSize({ width: 320, height: 664 });
+  await fitsViewport(page);
+  await page.keyboard.press('Escape');
+  await expect(detail.locator('.goal-form')).toHaveCount(0);
+  await expect(detail).toBeVisible();
+  await expect(editToggle).toBeFocused();
+
+  await editToggle.click();
+  await goalInput.fill('100');
+  await expect(detail.locator('.goal-daily-hint')).toHaveText('（1日約16分）');
+  await detail.getByRole('button', { name: '保存' }).click();
+  await expect(detail).toContainText('年間目標 100時間');
+
+  // Narrow viewports fit cleanly while detail panel is expanded.
+  for (const width of [390, 320]) {
+    await page.setViewportSize({ width, height: 664 });
+    await fitsViewport(page);
+  }
+
+  // Escape closes detail and returns focus to trigger.
+  await page.keyboard.press('Escape');
+  await expect(detail).toBeHidden();
+  await expect(trigger).toBeFocused();
+
+  // Finish playback -> updates total time, episode play count, feedback, today's cell, and celebrates once.
+  const media = page.locator('#media');
+  await page.getByRole('button', { name: '再生' }).click();
+  await expect.poll(() => media.evaluate((m) => m.ended)).toBe(true);
+
+  await expect(trigger).toContainText('累計 1時間');
+  await expect(page.locator('#episode-plays')).toHaveText('この回 1回再生');
+  await expect(page.locator('#listen-feedback')).toContainText('お疲れさま！');
+  await expect(
+    page.locator('.mini-grass .grass-cell[data-today="true"]'),
+  ).toHaveAttribute('data-level', '1');
+  const celebrationCard = page.locator('.celebration-card');
+  await expect(celebrationCard).toBeVisible();
+  await expect(celebrationCard).toContainText('累計1時間突破！');
+
+  // Narrow viewports also fit cleanly while celebration banner is visible.
+  for (const width of [390, 320]) {
+    await page.setViewportSize({ width, height: 664 });
+    await fitsViewport(page);
+  }
+
+  // Dismiss returns focus to trigger, and reload does not reappear the same milestone.
+  const closeCelebration = celebrationCard.getByRole('button', { name: '閉じる' });
+  expect((await closeCelebration.boundingBox()).height).toBeGreaterThanOrEqual(44);
+  await closeCelebration.click();
+  await expect(celebrationCard).toHaveCount(0);
+  await expect(trigger).toBeFocused();
+  await page.reload();
+  await expect(trigger).toBeVisible();
+  await expect(celebrationCard).toHaveCount(0);
 });

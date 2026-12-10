@@ -63,12 +63,13 @@ export function row(href, title, { detail, info, badge } = {}) {
     '</span><span aria-hidden="true" class="chevron">›</span></a>'
   );
 }
-export async function request(path, body) {
+export async function request(path, body, options = {}) {
   const res = await fetch(
     '/api/' + path,
     body === undefined
-      ? {}
+      ? options
       : {
+          ...options,
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify(body),

@@ -11,6 +11,7 @@ import { episodeView } from './episode.js';
 import { loadExpressions } from './expression-index.js';
 import { reviewView } from './review.js';
 import { enablePronunciation } from './pronunciation.js';
+import { refreshProgress } from './progress.js';
 
 const stopPronunciation = enablePronunciation(app, document.querySelector('#media'));
 let generation = 0;
@@ -55,7 +56,10 @@ async function route({ returnSourceId } = {}) {
             if (current !== generation) return;
             if (updated.episode.status === 'working')
               poll = setTimeout(check, 3000);
-            else renderEpisode(updated);
+            else {
+              renderEpisode(updated);
+              void refreshProgress();
+            }
           } catch {
             if (current !== generation) return;
             app.querySelector('[role=status]').textContent =
@@ -97,4 +101,5 @@ window.addEventListener('hashchange', event => {
   window.scrollTo(0, 0);
   app.focus({ preventScroll: true });
 });
+void refreshProgress();
 route();

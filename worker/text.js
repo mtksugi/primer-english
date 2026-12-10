@@ -1,3 +1,5 @@
+import { highlightedLimit } from '../web/vocabulary.js';
+
 export function plainText(raw) {
   return String(raw ?? '')
     .replace(/<[^>]*>/g, ' ')
@@ -27,4 +29,16 @@ export function audibleExpressions(items, segments) {
     const example = example_en.toLowerCase();
     return phrase.test(example_en) && segments.some(s => s.start === start_sec && s.text.toLowerCase().includes(example));
   });
+}
+
+export const AUDIBLE_SOURCES_SQL = `(SELECT json_group_array(json(seg.value)) FROM json_each(p.segments) seg
+  WHERE seg.value->>'$.start' IN
+    (SELECT word.value->>'$.start_sec' FROM json_each(p.primer,'$.vocabulary') word)
+)`;
+
+export function highlightedExpressions(vocabularyJson, sourcesJson) {
+  return audibleExpressions(
+    JSON.parse(vocabularyJson) ?? [],
+    JSON.parse(sourcesJson) ?? [],
+  ).slice(0, highlightedLimit);
 }

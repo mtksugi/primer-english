@@ -76,6 +76,13 @@ async function useLibrary(
     if (path === '/api/progress' && method === 'GET') {
       return route.fulfill({ json: progressState });
     }
+    if (path === '/api/progress/goal' && method === 'POST') {
+      const { hours } = route.request().postDataJSON() || {};
+      progressState.annual_goal_seconds = Number(hours) * 3600;
+      return route.fulfill({
+        json: { annual_goal_seconds: progressState.annual_goal_seconds },
+      });
+    }
     if (path === '/api/shows' && method === 'GET') {
       return route.fulfill({
         json: {
@@ -1298,6 +1305,25 @@ test('show listening progress strip on the player, expand heatmap detail, and ce
   await expect(detail).toContainText('年間目標 150時間');
   await expect(detail).toContainText('連続');
   await expect(detail.locator('.heatmap-grid .grass-cell:not(.is-pad)')).toHaveCount(84);
+
+  // Edit annual goal inline: check 320px fit, Escape closes editor only, then save updated goal.
+  const editToggle = detail.getByRole('button', { name: '年間目標を変更' });
+  await editToggle.click();
+  const goalInput = detail.locator('.goal-input');
+  await expect(goalInput).toBeFocused();
+  await expect(detail.locator('.goal-daily-hint')).toHaveText('（1日約25分）');
+  await page.setViewportSize({ width: 320, height: 664 });
+  await fitsViewport(page);
+  await page.keyboard.press('Escape');
+  await expect(detail.locator('.goal-form')).toHaveCount(0);
+  await expect(detail).toBeVisible();
+  await expect(editToggle).toBeFocused();
+
+  await editToggle.click();
+  await goalInput.fill('100');
+  await expect(detail.locator('.goal-daily-hint')).toHaveText('（1日約16分）');
+  await detail.getByRole('button', { name: '保存' }).click();
+  await expect(detail).toContainText('年間目標 100時間');
 
   // Narrow viewports fit cleanly while detail panel is expanded.
   for (const width of [390, 320]) {

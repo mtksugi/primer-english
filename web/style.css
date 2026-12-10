@@ -397,11 +397,43 @@ button.speaker.speaking { color: white; background: var(--accent); }
 }
 .goal-head, .heatmap-head {
   display: flex;
-  align-items: baseline;
+  align-items: center;
   justify-content: space-between;
-  gap: .5rem;
+  flex-wrap: wrap;
+  gap: .35rem .5rem;
   font-size: .84rem;
   font-weight: 600;
+}
+.goal-label {
+  display: inline-flex;
+  align-items: center;
+  gap: .25rem;
+}
+.goal-edit-toggle {
+  min-width: 44px;
+  justify-content: center;
+  padding: 0 .45rem;
+  font-size: .8rem;
+  font-weight: 500;
+}
+.goal-form {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: .5rem;
+  margin-top: .45rem;
+}
+.goal-input-wrap {
+  display: inline-flex;
+  align-items: center;
+  gap: .35rem;
+  font-size: .88rem;
+}
+.goal-input { width: 5.5rem; }
+.goal-error {
+  margin-top: .35rem;
+  color: var(--warning);
+  font-size: .84rem;
 }
 .goal-track {
   margin-top: .35rem;
@@ -461,15 +493,33 @@ button.speaker.speaking { color: white; background: var(--accent); }
   position: relative;
   z-index: 1;
   display: flex;
-  align-items: center;
+  align-items: flex-start;
   justify-content: space-between;
-  gap: .75rem;
-  padding: .85rem 1rem;
+  gap: .5rem;
+  padding: .75rem .45rem .75rem 1rem;
   border-radius: var(--radius);
   background: linear-gradient(135deg, #eef2ff 0%, #edf8f0 100%);
   border: 1px solid #b9ccf2;
+  transition: opacity .28s ease, transform .28s ease;
 }
-.celebration-close { flex-shrink: 0; white-space: nowrap; }
+.celebration-card.is-leaving {
+  opacity: 0;
+  transform: translateY(-4px);
+}
+.celebration-close {
+  flex-shrink: 0;
+  width: 44px;
+  min-width: 44px;
+  height: 44px;
+  padding: 0;
+  margin: -.3rem 0 -.3rem 0;
+  display: grid;
+  place-items: center;
+  font-size: 1.15rem;
+  font-weight: 400;
+  color: var(--muted);
+  white-space: nowrap;
+}
 .celebration-body { min-width: 0; }
 .celebration-body strong { display: block; color: var(--accent-strong); font-size: 1rem; }
 .celebration-body p { margin-top: .15rem; font-size: .88rem; color: var(--ink); }
@@ -503,5 +553,5 @@ button.speaker.speaking { color: white; background: var(--accent); }
 }
 @media (prefers-reduced-motion: reduce) {
   .confetti-stage { display: none; }
-  .goal-fill { transition: none; }
+  .goal-fill, .celebration-card { transition: none; }
 }

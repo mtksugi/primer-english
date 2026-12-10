@@ -8,7 +8,7 @@ import {
   recordPlay,
 } from './library.js';
 import { serveAudio } from './audio.js';
-import { progressSummary } from './progress.js';
+import { progressSummary, updateAnnualGoal } from './progress.js';
 import { RequestError } from './net.js';
 
 async function readJson(request) {
@@ -42,6 +42,8 @@ export async function api(request, env) {
   if (isAudio) return serveAudio(request, env, id);
   if (resource === 'progress' && !id && !action && !post)
     return progressSummary(env.DB);
+  if (resource === 'progress' && id === 'goal' && !action && post)
+    return updateAnnualGoal(env.DB, await readJson(request));
   if (resource === 'review' && !id && !action && !post)
     return reviewPage(
       env.DB,

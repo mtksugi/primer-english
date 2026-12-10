@@ -6,7 +6,35 @@ const JST_OFFSET_MS = 9 * 60 * 60 * 1000;
 const DAY_MS = 24 * 60 * 60 * 1000;
 const HEATMAP_DAYS = 84; // 12 weeks
 const MAX_LISTENED_SEC = 24 * 60 * 60;
-export const ANNUAL_GOAL_SECONDS = 150 * 3600;
+const GOAL_SETTING_KEY = 'annual_goal_hours';
+export const DEFAULT_ANNUAL_GOAL_HOURS = 150;
+export const ANNUAL_GOAL_SECONDS = DEFAULT_ANNUAL_GOAL_HOURS * 3600;
+const MIN_GOAL_HOURS = 1;
+const MAX_GOAL_HOURS = 2000;
+
+export async function updateAnnualGoal(db, body) {
+  if (!body || typeof body !== 'object' || Array.isArray(body))
+    throw new RequestError('年間目標の形式が正しくありません。', 400);
+  const hours = body.hours;
+  if (
+    typeof hours !== 'number' ||
+    !Number.isInteger(hours) ||
+    hours < MIN_GOAL_HOURS ||
+    hours > MAX_GOAL_HOURS
+  ) {
+    throw new RequestError(
+      `年間目標は${MIN_GOAL_HOURS}〜${MAX_GOAL_HOURS}時間の整数で指定してください。`,
+      400,
+    );
+  }
+  await db
+    .prepare(
+      'INSERT INTO settings(key, value) VALUES(?, ?) ON CONFLICT(key) DO UPDATE SET value=excluded.value',
+    )
+    .bind(GOAL_SETTING_KEY, String(hours))
+    .run();
+  return { annual_goal_seconds: hours * 3600 };
+}
 
 export function jstDateKey(timestampMs) {
   return new Date(timestampMs + JST_OFFSET_MS).toISOString().slice(0, 10);
@@ -121,6 +149,7 @@ export async function progressSummary(db, now = Date.now()) {
     { results: playRows },
     totalsRow,
     baselineRow,
+    goalRow,
     expressionCount,
   ] = await Promise.all([
     db
@@ -145,8 +174,19 @@ export async function progressSummary(db, now = Date.now()) {
          WHERE e.play_count > 0`,
       )
       .first(),
+    db
+      .prepare('SELECT value FROM settings WHERE key=?')
+      .bind(GOAL_SETTING_KEY)
+      .first(),
     countUniqueExpressions(db),
   ]);
+  const savedGoalHours = Number(goalRow?.value);
+  const annualGoalHours =
+    Number.isInteger(savedGoalHours) &&
+    savedGoalHours >= MIN_GOAL_HOURS &&
+    savedGoalHours <= MAX_GOAL_HOURS
+      ? savedGoalHours
+      : DEFAULT_ANNUAL_GOAL_HOURS;
 
   const byDay = new Map();
   let loggedTotalSeconds = 0;
@@ -186,7 +226,7 @@ export async function progressSummary(db, now = Date.now()) {
     total_plays: Number(totalsRow?.total_plays || 0),
     streak_days: streakDays,
     expression_count: expressionCount,
-    annual_goal_seconds: ANNUAL_GOAL_SECONDS,
+    annual_goal_seconds: annualGoalHours * 3600,
     days,
   };
 }

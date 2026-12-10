@@ -213,4 +213,60 @@ test('api routes GET /api/progress and rejects invalid played payloads', async (
       ),
     { status: 400 },
   );
+
+  // Update annual goal and verify persistence and bounds validation.
+  const goalUrl = 'https://primer.example/api/progress/goal';
+  assert.deepEqual(
+    await api(
+      new Request(goalUrl, {
+        method: 'POST',
+        headers,
+        body: JSON.stringify({ hours: 100 }),
+      }),
+      { DB: db },
+    ),
+    { annual_goal_seconds: 100 * 3600 },
+  );
+  const updatedProgress = await api(
+    new Request('https://primer.example/api/progress', { method: 'GET' }),
+    { DB: db },
+  );
+  assert.equal(updatedProgress.annual_goal_seconds, 100 * 3600);
+
+  await assert.rejects(
+    () =>
+      api(
+        new Request(goalUrl, {
+          method: 'POST',
+          headers,
+          body: JSON.stringify({ hours: 0 }),
+        }),
+        { DB: db },
+      ),
+    { status: 400 },
+  );
+  await assert.rejects(
+    () =>
+      api(
+        new Request(goalUrl, {
+          method: 'POST',
+          headers,
+          body: JSON.stringify({ hours: 9999 }),
+        }),
+        { DB: db },
+      ),
+    { status: 400 },
+  );
+  await assert.rejects(
+    () =>
+      api(
+        new Request(goalUrl, {
+          method: 'POST',
+          headers,
+          body: JSON.stringify({ hours: '100' }),
+        }),
+        { DB: db },
+      ),
+    { status: 400 },
+  );
 });

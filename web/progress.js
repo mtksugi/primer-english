@@ -115,7 +115,7 @@ const MILESTONES = [
     priority: 65,
     test: (s) => s.total_seconds >= 25 * 3600,
     title: '累計25時間突破！',
-    body: () => '年150時間目標の6分の1を超えました。',
+    body: () => '英語の音にかなり耳が慣れてきた頃です。',
   },
   {
     id: 'streak-30',
@@ -129,7 +129,7 @@ const MILESTONES = [
     priority: 80,
     test: (s) => s.total_seconds >= 50 * 3600,
     title: '累計50時間突破！',
-    body: () => '年150時間目標の3分の1に到達しました。',
+    body: () => '確かな積み上げが力になっています。',
   },
   {
     id: 'hours-100',
@@ -139,10 +139,12 @@ const MILESTONES = [
     body: () => '大きな節目です。確実に耳が鍛えられています。',
   },
   {
-    id: 'hours-150',
+    id: 'annual-goal',
     priority: 100,
-    test: (s) => s.total_seconds >= 150 * 3600,
-    title: '年間目標150時間達成！',
+    test: (s) =>
+      s.annual_goal_seconds > 0 && s.total_seconds >= s.annual_goal_seconds,
+    title: (s) =>
+      '年間目標 ' + Math.round(s.annual_goal_seconds / 3600) + '時間達成！',
     body: () => '素晴らしい積み上げです。',
   },
 ];
@@ -200,11 +202,24 @@ function buildHeatmapColumns(days) {
 
 let latestSummary = null;
 let detailOpen = false;
+let goalEditing = false;
+let goalDraft = '';
+let goalError = '';
 let initialized = false;
 let requestSeq = 0;
+let celebrationTimer = null;
+let celebrationFadeTimer = null;
+const CELEBRATION_DURATION_MS = 6000;
+const CELEBRATION_FADE_MS = 280;
 
 const stripEl = () => document.querySelector('#progress-strip');
 const celebrationEl = () => document.querySelector('#celebration');
+
+function dailyMinutesHint(hours) {
+  if (!Number.isFinite(hours) || hours <= 0) return '';
+  const mins = Math.max(1, Math.round((hours * 60) / 365));
+  return '（1日約' + mins + '分）';
+}
 
 function safeLevel(level) {
   const n = Number(level);
@@ -217,9 +232,15 @@ function renderStrip() {
   const activeEl = document.activeElement;
   let restoreSelector = null;
   if (activeEl && host.contains(activeEl)) {
-    if (activeEl.closest('.detail-close')) restoreSelector = '.detail-close';
+    if (activeEl.closest('.goal-input')) restoreSelector = '.goal-input';
+    else if (activeEl.closest('.goal-save')) restoreSelector = '.goal-save';
+    else if (activeEl.closest('.goal-cancel')) restoreSelector = '.goal-cancel';
+    else if (activeEl.closest('.goal-edit-toggle')) restoreSelector = '.goal-edit-toggle';
+    else if (activeEl.closest('.detail-close')) restoreSelector = '.detail-close';
     else if (activeEl.closest('.progress-trigger')) restoreSelector = '.progress-trigger';
   }
+  const liveInput = host.querySelector('.goal-input');
+  if (goalEditing && liveInput) goalDraft = liveInput.value;
   const s = latestSummary;
   const recent7 = s.days.slice(-7);
   const goalPct = Math.min(
@@ -288,13 +309,30 @@ function renderStrip() {
     '個</dd></div>' +
     '</dl>' +
     '<div class="goal-block">' +
-    '<div class="goal-head"><span>年間目標 ' +
+    '<div class="goal-head"><span class="goal-label">年間目標 ' +
     esc(goalHours) +
-    '時間</span><span class="meta">' +
+    '時間' +
+    (goalEditing
+      ? ''
+      : ' <button type="button" class="quiet goal-edit-toggle" aria-label="年間目標を変更">変更</button>') +
+    '</span><span class="meta">' +
     esc(formatDuration(s.total_seconds)) +
     '（' +
     esc(goalPctLabel) +
     '%）</span></div>' +
+    (goalEditing
+      ? '<form class="goal-form">' +
+        '<label class="goal-input-wrap"><span class="sr-only">年間目標（時間）</span>' +
+        '<input type="number" inputmode="numeric" class="goal-input" name="hours" min="1" max="2000" step="1" required value="' +
+        esc(goalDraft || String(goalHours)) +
+        '"><span>時間</span><span class="meta goal-daily-hint">' +
+        esc(dailyMinutesHint(Number(goalDraft || goalHours))) +
+        '</span></label>' +
+        '<button type="submit" class="primary goal-save">保存</button>' +
+        '<button type="button" class="quiet goal-cancel">キャンセル</button>' +
+        '</form>' +
+        (goalError ? '<p class="goal-error" role="alert">' + esc(goalError) + '</p>' : '')
+      : '') +
     '<div class="goal-track" role="progressbar" aria-label="年間聴取目標の進捗" aria-valuemin="0" aria-valuemax="' +
     esc(s.annual_goal_seconds) +
     '" aria-valuenow="' +
@@ -342,14 +380,75 @@ function renderStrip() {
   const closeBtn = host.querySelector('.detail-close');
   trigger.onclick = () => {
     detailOpen = !detailOpen;
+    if (!detailOpen) {
+      goalEditing = false;
+      goalError = '';
+    }
     renderStrip();
     host.querySelector('.progress-trigger')?.focus();
   };
   closeBtn.onclick = () => {
     detailOpen = false;
+    goalEditing = false;
+    goalError = '';
     renderStrip();
     host.querySelector('.progress-trigger')?.focus();
   };
+
+  const editToggle = host.querySelector('.goal-edit-toggle');
+  if (editToggle) {
+    editToggle.onclick = () => {
+      goalEditing = true;
+      goalDraft = String(goalHours);
+      goalError = '';
+      renderStrip();
+      const input = host.querySelector('.goal-input');
+      input?.focus();
+      input?.select();
+    };
+  }
+  const goalForm = host.querySelector('.goal-form');
+  if (goalForm) {
+    const dailyHint = goalForm.querySelector('.goal-daily-hint');
+    goalForm.hours.oninput = () => {
+      goalDraft = goalForm.hours.value;
+      dailyHint.textContent = dailyMinutesHint(Number(goalDraft));
+    };
+    goalForm.querySelector('.goal-cancel').onclick = () => {
+      goalEditing = false;
+      goalDraft = '';
+      goalError = '';
+      renderStrip();
+      host.querySelector('.goal-edit-toggle')?.focus();
+    };
+    goalForm.onsubmit = async (event) => {
+      event.preventDefault();
+      goalDraft = goalForm.hours.value;
+      const hours = Number(goalDraft);
+      const saveBtn = goalForm.querySelector('.goal-save');
+      saveBtn.disabled = true;
+      goalError = '';
+      try {
+        const res = await request('progress/goal', { hours });
+        goalEditing = false;
+        goalDraft = '';
+        if (typeof res?.annual_goal_seconds === 'number' && latestSummary) {
+          latestSummary = {
+            ...latestSummary,
+            annual_goal_seconds: res.annual_goal_seconds,
+          };
+        }
+        const refreshed = await refreshProgress();
+        if (!refreshed) renderStrip();
+        stripEl()?.querySelector('.goal-edit-toggle')?.focus();
+      } catch (error) {
+        goalError = error.message || '保存できませんでした。';
+        renderStrip();
+        stripEl()?.querySelector('.goal-input')?.focus();
+      }
+    };
+  }
+
   if (restoreSelector) {
     const target =
       (restoreSelector === '.detail-close' && !detailOpen
@@ -359,9 +458,44 @@ function renderStrip() {
   }
 }
 
+function clearCelebrationTimers() {
+  clearTimeout(celebrationTimer);
+  clearTimeout(celebrationFadeTimer);
+  celebrationTimer = null;
+  celebrationFadeTimer = null;
+}
+
+function dismissCelebration({ restoreFocus = false, immediate = false } = {}) {
+  clearCelebrationTimers();
+  const layer = celebrationEl();
+  if (!layer) return;
+  const hadFocus = layer.contains(document.activeElement);
+  const finish = () => {
+    layer.innerHTML = '';
+    if (restoreFocus || hadFocus) {
+      const fallback =
+        stripEl()?.querySelector('.progress-trigger') ||
+        document.querySelector('#app');
+      fallback?.focus();
+    }
+  };
+  const card = layer.querySelector('.celebration-card');
+  if (immediate || !card) {
+    finish();
+    return;
+  }
+  card.classList.add('is-leaving');
+  celebrationFadeTimer = setTimeout(finish, CELEBRATION_FADE_MS);
+}
+
 function showCelebration(milestone, summary) {
   const layer = celebrationEl();
   if (!layer) return;
+  clearCelebrationTimers();
+  const titleText =
+    typeof milestone.title === 'function'
+      ? milestone.title(summary)
+      : milestone.title;
   const pieces = Array.from({ length: 18 }, (_, i) => {
     const left = Math.round(((i + 0.5) / 18) * 100);
     const delay = (i % 6) * 0.08;
@@ -384,22 +518,40 @@ function showCelebration(milestone, summary) {
     '<div class="celebration-card">' +
     '<div class="celebration-body">' +
     '<strong>' +
-    esc(milestone.title) +
+    esc(titleText) +
     '</strong>' +
     '<p>' +
     esc(milestone.body(summary)) +
     '</p>' +
     '</div>' +
-    '<button type="button" class="quiet celebration-close">閉じる</button>' +
+    '<button type="button" class="quiet celebration-close" aria-label="閉じる">×</button>' +
     '</div>';
 
-  layer.querySelector('.celebration-close').onclick = () => {
-    layer.innerHTML = '';
-    const fallback =
-      stripEl()?.querySelector('.progress-trigger') ||
-      document.querySelector('#app');
-    fallback?.focus();
+  const card = layer.querySelector('.celebration-card');
+  const scheduleAutoDismiss = () => {
+    clearTimeout(celebrationTimer);
+    if (
+      card.classList.contains('is-leaving') ||
+      card.matches(':hover') ||
+      card.contains(document.activeElement)
+    ) {
+      return;
+    }
+    celebrationTimer = setTimeout(
+      () => dismissCelebration({ restoreFocus: false }),
+      CELEBRATION_DURATION_MS,
+    );
   };
+  card.addEventListener('mouseenter', () => clearTimeout(celebrationTimer));
+  card.addEventListener('mouseleave', scheduleAutoDismiss);
+  card.addEventListener('focusin', () => clearTimeout(celebrationTimer));
+  card.addEventListener('focusout', (event) => {
+    if (!card.contains(event.relatedTarget)) scheduleAutoDismiss();
+  });
+  layer.querySelector('.celebration-close').onclick = () => {
+    dismissCelebration({ restoreFocus: true, immediate: true });
+  };
+  scheduleAutoDismiss();
 }
 
 export function currentProgress() {
@@ -410,7 +562,13 @@ export async function refreshProgress() {
   if (!initialized) {
     initialized = true;
     document.addEventListener('keydown', (event) => {
-      if (event.key === 'Escape' && detailOpen) {
+      if (event.key !== 'Escape') return;
+      if (goalEditing) {
+        goalEditing = false;
+        goalError = '';
+        renderStrip();
+        stripEl()?.querySelector('.goal-edit-toggle')?.focus();
+      } else if (detailOpen) {
         detailOpen = false;
         renderStrip();
         stripEl()?.querySelector('.progress-trigger')?.focus();

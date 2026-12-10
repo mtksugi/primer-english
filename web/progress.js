@@ -373,7 +373,7 @@ function renderStrip() {
       .map((lv) => '<span class="grass-cell" data-level="' + lv + '"></span>')
       .join('') +
     '多</span></div>' +
-    '<div class="heatmap-scroll" tabindex="0" aria-label="直近1年間の聴取カレンダー">' +
+    '<div class="heatmap-scroll" role="img" tabindex="0" aria-label="直近1年間の聴取カレンダー">' +
     '<div class="heatmap-grid">' +
     cols
       .map(

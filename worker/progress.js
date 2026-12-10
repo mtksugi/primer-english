@@ -4,7 +4,7 @@ import { RequestError } from './net.js';
 
 const JST_OFFSET_MS = 9 * 60 * 60 * 1000;
 const DAY_MS = 24 * 60 * 60 * 1000;
-const HEATMAP_DAYS = 84; // 12 weeks
+const HEATMAP_DAYS = 364; // 52 weeks
 const MAX_LISTENED_SEC = 24 * 60 * 60;
 const GOAL_SETTING_KEY = 'annual_goal_hours';
 export const DEFAULT_ANNUAL_GOAL_HOURS = 150;

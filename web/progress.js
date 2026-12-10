@@ -195,9 +195,26 @@ function buildHeatmapColumns(days) {
   ];
   const cols = [];
   for (let i = 0; i < padded.length; i += 7) {
-    cols.push(padded.slice(i, i + 7));
+    const slice = padded.slice(i, i + 7);
+    while (slice.length < 7) slice.push(null);
+    cols.push(slice);
   }
   return cols;
+}
+
+function buildMonthLabels(cols) {
+  const raw = cols.map((col, idx) => {
+    const firstOfMonth = col.find((day) => day?.date.endsWith('-01'));
+    if (firstOfMonth) return Number(firstOfMonth.date.slice(5, 7)) + '月';
+    if (idx === 0) {
+      const firstDay = col.find(Boolean);
+      return firstDay ? Number(firstDay.date.slice(5, 7)) + '月' : '';
+    }
+    return '';
+  });
+  // Avoid overlapping the leading month label when the next month starts within 2 columns.
+  if (raw[0] && (raw[1] || raw[2])) raw[0] = '';
+  return raw;
 }
 
 let latestSummary = null;
@@ -241,6 +258,10 @@ function renderStrip() {
   }
   const liveInput = host.querySelector('.goal-input');
   if (goalEditing && liveInput) goalDraft = liveInput.value;
+  const prevScrollEl = host.querySelector('.heatmap-scroll');
+  const wasOpen = !host.querySelector('#progress-detail')?.hidden;
+  const prevScrollLeft =
+    wasOpen && prevScrollEl ? prevScrollEl.scrollLeft : null;
   const s = latestSummary;
   const recent7 = s.days.slice(-7);
   const goalPct = Math.min(
@@ -258,6 +279,7 @@ function renderStrip() {
     goalPctLabel +
     '%）';
   const cols = buildHeatmapColumns(s.days);
+  const monthLabels = buildMonthLabels(cols);
 
   host.hidden = false;
   host.innerHTML =
@@ -346,16 +368,20 @@ function renderStrip() {
     '%"></div></div>' +
     '</div>' +
     '<div class="heatmap-wrap">' +
-    '<div class="heatmap-head"><span>直近12週間</span><span class="heatmap-legend" aria-hidden="true">少' +
+    '<div class="heatmap-head"><span>直近1年間</span><span class="heatmap-legend" aria-hidden="true">少' +
     [0, 1, 2, 3, 4]
       .map((lv) => '<span class="grass-cell" data-level="' + lv + '"></span>')
       .join('') +
     '多</span></div>' +
-    '<div class="heatmap-grid" role="img" aria-label="直近12週間の聴取カレンダー">' +
+    '<div class="heatmap-scroll" tabindex="0" aria-label="直近1年間の聴取カレンダー">' +
+    '<div class="heatmap-grid">' +
     cols
       .map(
-        (col) =>
+        (col, colIndex) =>
           '<div class="heatmap-col">' +
+          '<span class="heatmap-month" aria-hidden="true">' +
+          esc(monthLabels[colIndex]) +
+          '</span>' +
           col
             .map((day) =>
               day
@@ -374,12 +400,18 @@ function renderStrip() {
       .join('') +
     '</div>' +
     '</div>' +
+    '</div>' +
     '<div class="detail-foot"><button type="button" class="quiet detail-close">閉じる</button></div>' +
     '</div>' +
     '</div>';
 
   const trigger = host.querySelector('.progress-trigger');
   const closeBtn = host.querySelector('.detail-close');
+  const heatmapScroll = host.querySelector('.heatmap-scroll');
+  if (detailOpen && heatmapScroll) {
+    heatmapScroll.scrollLeft =
+      prevScrollLeft !== null ? prevScrollLeft : heatmapScroll.scrollWidth;
+  }
   trigger.onclick = () => {
     detailOpen = !detailOpen;
     if (!detailOpen) {

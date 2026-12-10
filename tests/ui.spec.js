@@ -37,7 +37,7 @@ const episodes = [
 function buildMockDays(todaySeconds = 0, activePastDays = 0) {
   const days = [];
   const base = Date.parse('2026-12-10T00:00:00Z');
-  for (let i = 83; i >= 0; i--) {
+  for (let i = 363; i >= 0; i--) {
     const date = new Date(base - i * 86400000).toISOString().slice(0, 10);
     const seconds = i === 0 ? todaySeconds : i <= activePastDays ? 600 : 0;
     const level =
@@ -1304,7 +1304,13 @@ test('show listening progress strip on the player, expand heatmap detail, and ce
   await expect(trigger).toBeFocused();
   await expect(detail).toContainText('年間目標 150時間');
   await expect(detail).toContainText('連続');
-  await expect(detail.locator('.heatmap-grid .grass-cell:not(.is-pad)')).toHaveCount(84);
+  await expect(detail).toContainText('直近1年間');
+  await expect(detail).toContainText('12月');
+  await expect(detail.locator('.heatmap-grid .grass-cell:not(.is-pad)')).toHaveCount(364);
+  const scrolledToLatest = await detail.locator('.heatmap-scroll').evaluate((el) =>
+    el.scrollWidth <= el.clientWidth + 1 || el.scrollLeft + el.clientWidth >= el.scrollWidth - 2,
+  );
+  expect(scrolledToLatest).toBe(true);
 
   // Edit annual goal inline: check 320px fit, Escape closes editor only, then save updated goal.
   const editToggle = detail.getByRole('button', { name: '年間目標を変更' });

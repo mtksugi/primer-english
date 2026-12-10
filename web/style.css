@@ -464,7 +464,12 @@ button.speaker.speaking { color: white; background: var(--accent); }
   background: linear-gradient(90deg, #2f9e57, var(--accent));
   transition: width .35s ease;
 }
-.heatmap-wrap { overflow-x: auto; }
+.heatmap-wrap { min-width: 0; }
+.heatmap-scroll {
+  overflow-x: auto;
+  -webkit-overflow-scrolling: touch;
+  padding-bottom: .25rem;
+}
 .heatmap-legend {
   display: inline-flex;
   align-items: center;
@@ -474,15 +479,24 @@ button.speaker.speaking { color: white; background: var(--accent); }
   color: var(--muted);
 }
 .heatmap-grid {
-  margin-top: .45rem;
+  margin-top: .35rem;
   display: inline-flex;
   gap: 4px;
-  padding: 2px;
+  padding: 2px 20px 2px 2px;
 }
 .heatmap-col {
   display: grid;
-  grid-template-rows: repeat(7, 11px);
+  grid-template-rows: 1.15rem repeat(7, 11px);
   gap: 4px;
+  width: 11px;
+}
+.heatmap-month {
+  font-size: .72rem;
+  line-height: 1.15rem;
+  color: var(--muted);
+  white-space: nowrap;
+  overflow: visible;
+  user-select: none;
 }
 .detail-foot { display: flex; justify-content: flex-end; }
 .listen-feedback {

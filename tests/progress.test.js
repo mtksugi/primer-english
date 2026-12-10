@@ -80,7 +80,7 @@ test('recordListening records partial pauses and completions accurately and merg
   assert.equal(summary.total_seconds, 180 + 360 + 550 + 1200);
   assert.equal(summary.total_plays, 4);
   assert.equal(summary.annual_goal_seconds, ANNUAL_GOAL_SECONDS);
-  assert.equal(summary.days.length, 84);
+  assert.equal(summary.days.length, 364);
   assert.equal(summary.days.at(-1).date, '2026-12-10');
   assert.equal(summary.days.at(-1).seconds, 910);
   assert.equal(summary.days.at(-1).level, 3);
@@ -169,7 +169,7 @@ test('api routes GET /api/progress and rejects invalid played payloads', async (
     { DB: db },
   );
   assert.equal(progress.total_seconds, 0);
-  assert.equal(progress.days.length, 84);
+  assert.equal(progress.days.length, 364);
 
   const playedUrl = `https://primer.example/api/episodes/${ep1.id}/played`;
   const headers = {

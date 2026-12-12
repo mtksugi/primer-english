@@ -1,4 +1,5 @@
-export const app = document.querySelector('#app');
+export const app =
+  typeof document !== 'undefined' ? document.querySelector('#app') : null;
 export const esc = (value) =>
   String(value ?? '').replace(
     /[&<>"']/g,
@@ -20,11 +21,29 @@ export function clock(value) {
     );
   return parts.join(':');
 }
+export function formatDuration(seconds) {
+  const totalMin = Math.floor(Math.max(0, Number(seconds) || 0) / 60);
+  const hours = Math.floor(totalMin / 60);
+  const mins = totalMin % 60;
+  if (hours === 0) return totalMin + '分';
+  if (mins === 0) return hours + '時間';
+  return hours + '時間' + mins + '分';
+}
+export function formatDelta(seconds) {
+  const sec = Math.max(0, Math.round(Number(seconds) || 0));
+  if (sec < 60) return sec + '秒';
+  return formatDuration(sec);
+}
+function episodeDuration(value) {
+  const num = Number(value);
+  if (!Number.isFinite(num) || num <= 0) return '';
+  return formatDelta(Math.max(1, Math.round(num)));
+}
 export function meta(e) {
-  const date = new Date(e.published);
+  const date = e?.published ? new Date(e.published) : null;
   return [
-    e.published && !isNaN(date) && date.toLocaleDateString('ja-JP'),
-    e.duration && clock(e.duration),
+    date && !isNaN(date) && date.toLocaleDateString('ja-JP') + ' 配信',
+    episodeDuration(e?.duration),
   ]
     .filter(Boolean)
     .join(' · ');

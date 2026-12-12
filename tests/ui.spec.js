@@ -1373,3 +1373,96 @@ test('show listening progress strip on the player, expand heatmap detail, and ce
   await expect(trigger).toBeVisible();
   await expect(celebrationCard).toHaveCount(0);
 });
+
+test('shows and episode pages display published date and duration without timestamp ambiguity', async ({
+  page,
+}) => {
+  const customEpisodes = [
+    {
+      ...episodes[0],
+      id: 'ep-mins',
+      title: 'Eighteen minute show',
+      published: '2026-11-20T12:00:00Z',
+      duration: 1104,
+      play_count: 2,
+    },
+    {
+      ...episodes[0],
+      id: 'ep-hours',
+      title: 'Long interview',
+      published: '2026-10-15T12:00:00Z',
+      duration: 3930,
+      play_count: 0,
+    },
+    {
+      ...episodes[0],
+      id: 'ep-secs',
+      title: 'Quick trailer',
+      published: '2026-10-01T12:00:00Z',
+      duration: 45,
+      play_count: 1,
+    },
+    {
+      ...episodes[0],
+      id: 'ep-no-date',
+      title: 'Duration only episode',
+      published: null,
+      duration: 402,
+      play_count: 0,
+    },
+    {
+      ...episodes[0],
+      id: 'ep-no-duration',
+      title: 'Date only episode',
+      published: '2026-09-01T12:00:00Z',
+      duration: null,
+      play_count: 0,
+    },
+    {
+      ...episodes[0],
+      id: 'ep-neither',
+      title: 'Minimal episode',
+      published: null,
+      duration: null,
+      play_count: 0,
+    },
+  ];
+  await useLibrary(page);
+  await page.route('**/api/shows/bbc', (route) =>
+    route.fulfill({ json: { show, episodes: customEpisodes } }),
+  );
+  for (const ep of customEpisodes) {
+    await page.route('**/api/episodes/' + ep.id, (route) =>
+      route.fulfill({ json: { episode: ep, primer: null, segments: [] } }),
+    );
+  }
+
+  await page.goto('/#/shows/bbc');
+  const rowMeta = (title) =>
+    page.locator('.list-row', { hasText: title }).locator('.row-meta');
+  await expect(rowMeta('Eighteen minute show')).toHaveText(
+    '2026/11/20 配信 · 18分 · 再生 2回',
+  );
+  await expect(rowMeta('Long interview')).toHaveText(
+    '2026/10/15 配信 · 1時間5分 · 再生 0回',
+  );
+  await expect(rowMeta('Quick trailer')).toHaveText(
+    '2026/10/1 配信 · 45秒 · 再生 1回',
+  );
+  await expect(rowMeta('Duration only episode')).toHaveText('6分 · 再生 0回');
+  await expect(rowMeta('Date only episode')).toHaveText(
+    '2026/9/1 配信 · 再生 0回',
+  );
+  await expect(rowMeta('Minimal episode')).toHaveText('再生 0回');
+  await fitsViewport(page);
+
+  await page.getByRole('link', { name: /Eighteen minute show/ }).click();
+  await expect(page.locator('.page-head p')).toHaveText(
+    '2026/11/20 配信 · 18分',
+  );
+  await fitsViewport(page);
+
+  await page.goto('/#/episodes/ep-neither');
+  await expect(page.locator('.page-head h1')).toHaveText('Minimal episode');
+  await expect(page.locator('.page-head p')).toHaveCount(0);
+});

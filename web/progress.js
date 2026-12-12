@@ -1,22 +1,9 @@
-import { esc, request } from './view.js';
+import { esc, formatDelta, formatDuration, request } from './view.js';
+
+export { formatDelta, formatDuration };
 
 const STORAGE_KEY = 'primer-celebrated-milestones';
 const WEEKDAYS = ['日', '月', '火', '水', '木', '金', '土'];
-
-export function formatDuration(seconds) {
-  const totalMin = Math.floor(Math.max(0, Number(seconds) || 0) / 60);
-  const hours = Math.floor(totalMin / 60);
-  const mins = totalMin % 60;
-  if (hours === 0) return totalMin + '分';
-  if (mins === 0) return hours + '時間';
-  return hours + '時間' + mins + '分';
-}
-
-export function formatDelta(seconds) {
-  const sec = Math.max(0, Math.round(Number(seconds) || 0));
-  if (sec < 60) return sec + '秒';
-  return formatDuration(sec);
-}
 
 const MILESTONES = [
   {

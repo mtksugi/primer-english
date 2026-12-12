@@ -1,5 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
 import { database } from './db.js';
 import { syncFeed, showPage } from '../worker/library.js';
 import {
@@ -269,4 +270,158 @@ test('api routes GET /api/progress and rejects invalid played payloads', async (
       ),
     { status: 400 },
   );
+});
+
+test('migration 0005 backfills play_count and plays.completed idempotently without inflating total_seconds', async () => {
+  const db = database();
+  const [ep1, ep2] = await seedShow(db);
+  // ep1 duration is 360s (80% = 288s); ep2 has legacy play_count = 3 with no plays rows.
+  await db
+    .prepare('UPDATE episodes SET play_count = 3 WHERE id = ?')
+    .bind(ep2.id)
+    .run();
+
+  const base = Date.parse('2026-12-10T01:00:00Z');
+  // Existing 2 completions + uncounted partial listens:
+  // 1) 300s (completed=0 -> should become 1; followed by 300s+ before next completed=1)
+  // 2) 150s (0) + 150s (0) = 300s >= 288s (second row -> should become 1)
+  // 3) 100s (0) + 260s (completed=1 -> already counted)
+  // 4) Legacy pause past 80% then finish: 300s (0) + 60s (completed=1) -> must NOT double-count!
+  // 5) 200s (0 -> below 288s, stays 0)
+  const rows = [
+    [300, 0],
+    [150, 0],
+    [150, 0],
+    [100, 0],
+    [260, 1],
+    [300, 0],
+    [60, 1],
+    [200, 0],
+  ];
+  for (let i = 0; i < rows.length; i++) {
+    const [sec, completed] = rows[i];
+    await db
+      .prepare(
+        'INSERT INTO plays(episode_id, played_at, listened_sec, completed) VALUES(?,?,?,?)',
+      )
+      .bind(ep1.id, base + i * 60_000, sec, completed)
+      .run();
+  }
+  await db
+    .prepare('UPDATE episodes SET play_count = 2 WHERE id = ?')
+    .bind(ep1.id)
+    .run();
+
+  const beforeSummary = await progressSummary(db, base + 600_000);
+  assert.equal(beforeSummary.total_plays, 5); // 2 + 3
+  const expectedTotalSeconds = 300 + 150 + 150 + 100 + 260 + 300 + 60 + 200 + 3 * 600;
+  assert.equal(beforeSummary.total_seconds, expectedTotalSeconds);
+
+  const migrationSql = readFileSync(
+    new URL('../migrations/0005_backfill_play_count.sql', import.meta.url),
+    'utf8',
+  );
+  const statements = migrationSql
+    .split(';')
+    .map((s) => s.trim())
+    .filter(Boolean);
+
+  // Run migration twice to verify idempotency.
+  for (let run = 0; run < 2; run++) {
+    for (const sql of statements) {
+      await db.prepare(sql).run();
+    }
+  }
+
+  const ep1After = await db
+    .prepare('SELECT play_count FROM episodes WHERE id = ?')
+    .bind(ep1.id)
+    .first();
+  const ep2After = await db
+    .prepare('SELECT play_count FROM episodes WHERE id = ?')
+    .bind(ep2.id)
+    .first();
+  const completedCount = await db
+    .prepare('SELECT SUM(completed) AS c FROM plays WHERE episode_id = ?')
+    .bind(ep1.id)
+    .first();
+
+  assert.equal(ep1After.play_count, 4); // 2 existing + 2 backfilled (300s+60s not double-counted)
+  assert.equal(completedCount.c, 4);
+  assert.equal(ep2After.play_count, 3); // untouched legacy episode
+
+  const afterSummary = await progressSummary(db, base + 600_000);
+  assert.equal(afterSummary.total_plays, 7); // 4 + 3
+  assert.equal(afterSummary.total_seconds, expectedTotalSeconds); // no double-counting
+});
+
+test('recordListening deduplicates retried completion and partial reports by event_id', async () => {
+  const db = database();
+  const [ep1] = await seedShow(db);
+  const now = Date.parse('2026-12-12T08:00:00Z');
+
+  // Same event_id retried after keepalive pagehide must only count once.
+  assert.deepEqual(
+    await recordListening(
+      db,
+      ep1.id,
+      { listened_sec: 288, completed: true, event_id: 'evt-complete-1' },
+      now,
+    ),
+    { play_count: 1 },
+  );
+  assert.deepEqual(
+    await recordListening(
+      db,
+      ep1.id,
+      { listened_sec: 288, completed: true, event_id: 'evt-complete-1' },
+      now + 5000,
+    ),
+    { play_count: 1 },
+  );
+
+  // Same event_id for partial must only add seconds once.
+  assert.deepEqual(
+    await recordListening(
+      db,
+      ep1.id,
+      { listened_sec: 60, completed: false, event_id: 'evt-partial-1' },
+      now + 10_000,
+    ),
+    { play_count: 1 },
+  );
+  assert.deepEqual(
+    await recordListening(
+      db,
+      ep1.id,
+      { listened_sec: 60, completed: false, event_id: 'evt-partial-1' },
+      now + 15_000,
+    ),
+    { play_count: 1 },
+  );
+
+  const summary = await progressSummary(db, now + 20_000);
+  assert.equal(summary.total_plays, 1);
+  assert.equal(summary.total_seconds, 288 + 60);
+
+  // Invalid event_id values are rejected with 400.
+  const playedUrl = `https://primer.example/api/episodes/${ep1.id}/played`;
+  const headers = {
+    origin: 'https://primer.example',
+    'content-type': 'application/json',
+  };
+  for (const bad of ['', 123, 'x'.repeat(129)]) {
+    await assert.rejects(
+      () =>
+        api(
+          new Request(playedUrl, {
+            method: 'POST',
+            headers,
+            body: JSON.stringify({ listened_sec: 30, completed: false, event_id: bad }),
+          }),
+          { DB: db },
+        ),
+      { status: 400 },
+    );
+  }
 });

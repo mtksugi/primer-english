@@ -6,6 +6,7 @@ const JST_OFFSET_MS = 9 * 60 * 60 * 1000;
 const DAY_MS = 24 * 60 * 60 * 1000;
 const HEATMAP_DAYS = 364; // 52 weeks
 const MAX_LISTENED_SEC = 24 * 60 * 60;
+const MAX_EVENT_ID_LEN = 128;
 const GOAL_SETTING_KEY = 'annual_goal_hours';
 export const DEFAULT_ANNUAL_GOAL_HOURS = 150;
 export const ANNUAL_GOAL_SECONDS = DEFAULT_ANNUAL_GOAL_HOURS * 3600;
@@ -54,7 +55,7 @@ export function activityLevel(seconds) {
 }
 
 export function parsePlayPayload(body) {
-  if (body == null) return { listenedSec: null, completed: true };
+  if (body == null) return { listenedSec: null, completed: true, eventId: null };
   if (typeof body !== 'object' || Array.isArray(body))
     throw new RequestError('再生記録の形式が正しくありません。', 400);
   const completed =
@@ -73,11 +74,22 @@ export function parsePlayPayload(body) {
     }
     listenedSec = Math.round(body.listened_sec);
   }
-  return { listenedSec, completed };
+  let eventId = null;
+  if (body.event_id !== undefined && body.event_id !== null) {
+    if (
+      typeof body.event_id !== 'string' ||
+      body.event_id.length === 0 ||
+      body.event_id.length > MAX_EVENT_ID_LEN
+    ) {
+      throw new RequestError('イベントIDの形式が正しくありません。', 400);
+    }
+    eventId = body.event_id;
+  }
+  return { listenedSec, completed, eventId };
 }
 
 export async function recordListening(db, id, body = {}, now = Date.now()) {
-  const { listenedSec, completed } = parsePlayPayload(body);
+  const { listenedSec, completed, eventId } = parsePlayPayload(body);
   const episode = await db
     .prepare('SELECT id, duration, play_count FROM episodes WHERE id=?')
     .bind(id)
@@ -92,17 +104,18 @@ export async function recordListening(db, id, body = {}, now = Date.now()) {
         : 0;
 
   if (completed) {
-    const statements = [
-      db
-        .prepare('UPDATE episodes SET play_count = play_count + 1 WHERE id=?')
-        .bind(id),
+    await db.batch([
       db
         .prepare(
-          'INSERT INTO plays(episode_id, played_at, listened_sec, completed) VALUES(?,?,?,1)',
+          'UPDATE episodes SET play_count = play_count + 1 WHERE id=? AND (? IS NULL OR NOT EXISTS (SELECT 1 FROM plays WHERE event_id=?))',
         )
-        .bind(id, now, effectiveSec),
-    ];
-    await db.batch(statements);
+        .bind(id, eventId, eventId),
+      db
+        .prepare(
+          'INSERT OR IGNORE INTO plays(episode_id, played_at, listened_sec, completed, event_id) VALUES(?,?,?,1,?)',
+        )
+        .bind(id, now, effectiveSec, eventId),
+    ]);
     const updated = await db
       .prepare('SELECT play_count FROM episodes WHERE id=?')
       .bind(id)
@@ -113,9 +126,9 @@ export async function recordListening(db, id, body = {}, now = Date.now()) {
   if (effectiveSec > 0) {
     await db
       .prepare(
-        'INSERT INTO plays(episode_id, played_at, listened_sec, completed) VALUES(?,?,?,0)',
+        'INSERT OR IGNORE INTO plays(episode_id, played_at, listened_sec, completed, event_id) VALUES(?,?,?,0,?)',
       )
-      .bind(id, now, effectiveSec)
+      .bind(id, now, effectiveSec, eventId)
       .run();
   }
   return { play_count: Number(episode.play_count || 0) };

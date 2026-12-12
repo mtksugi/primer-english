@@ -1207,7 +1207,7 @@ test('track episode play counts in episode list across full replays and ignore p
   await page.getByRole('button', { name: '一時停止' }).click();
   await expect.poll(() => media.evaluate((m) => m.paused)).toBe(true);
   await page.getByRole('button', { name: '再生' }).click();
-  await expect.poll(() => media.evaluate((m) => m.ended)).toBe(true);
+  await expect.poll(() => media.evaluate((m) => m.ended), { timeout: 10_000 }).toBe(true);
 
   await page.getByRole('link', { name: /エピソードに戻る/ }).click();
   await page.getByRole('link', { name: /6 Minute English/ }).click();
@@ -1218,7 +1218,7 @@ test('track episode play counts in episode list across full replays and ignore p
   await firstRow.click();
   await page.getByRole('button', { name: 'そのまま聴く' }).click();
   await expect.poll(() => media.evaluate((m) => !m.paused && m.currentTime > 0.2)).toBe(true);
-  await expect.poll(() => media.evaluate((m) => m.ended)).toBe(true);
+  await expect.poll(() => media.evaluate((m) => m.ended), { timeout: 10_000 }).toBe(true);
 
   await page.getByRole('link', { name: /エピソードに戻る/ }).click();
   await page.getByRole('link', { name: /6 Minute English/ }).click();
@@ -1227,7 +1227,7 @@ test('track episode play counts in episode list across full replays and ignore p
   await expect(firstRow).toContainText('再生 2回');
   await expect(secondRow).toContainText('再生 0回');
 
-  // Partial tail play (< 50% of 4s duration) does not increment play count.
+  // Partial tail play (< 80% of 4s duration) does not increment play count.
   await firstRow.click();
   await page.getByRole('button', { name: 'そのまま聴く' }).click();
   await media.evaluate(
@@ -1251,7 +1251,7 @@ test('track episode play counts in episode list across full replays and ignore p
       }),
   );
   await page.getByRole('button', { name: '再生' }).click();
-  await expect.poll(() => media.evaluate((m) => m.ended)).toBe(true);
+  await expect.poll(() => media.evaluate((m) => m.ended), { timeout: 10_000 }).toBe(true);
 
   await page.getByRole('link', { name: /エピソードに戻る/ }).click();
   await page.getByRole('link', { name: /6 Minute English/ }).click();
@@ -1345,7 +1345,7 @@ test('show listening progress strip on the player, expand heatmap detail, and ce
   // Finish playback -> updates total time, episode play count, feedback, today's cell, and celebrates once.
   const media = page.locator('#media');
   await page.getByRole('button', { name: '再生' }).click();
-  await expect.poll(() => media.evaluate((m) => m.ended)).toBe(true);
+  await expect.poll(() => media.evaluate((m) => m.ended), { timeout: 10_000 }).toBe(true);
 
   await expect(trigger).toContainText('累計 1時間');
   await expect(page.locator('#episode-plays')).toHaveText('この回 1回再生');
@@ -1372,6 +1372,97 @@ test('show listening progress strip on the player, expand heatmap detail, and ce
   await page.reload();
   await expect(trigger).toBeVisible();
   await expect(celebrationCard).toHaveCount(0);
+});
+
+test('counts play at 80% without waiting for ended, repeats via restart, and carries progress across reload', async ({
+  page,
+}) => {
+  await useLibrary(page);
+  const shortWav = silentWav(6); // 80% = 4.8s, leaves 1.2s headroom before ended on slower CI runners
+  await page.route(/\/fixture\.wav$/, (route) =>
+    route.fulfill({
+      contentType: 'audio/wav',
+      headers: { 'accept-ranges': 'bytes' },
+      body: shortWav,
+    }),
+  );
+
+  // 1) Listening past 80% (~4.9s) and pausing before ended increments play count immediately.
+  await page.goto('/#/play/school');
+  const media = page.locator('#media');
+  await expect(page.locator('#episode-plays')).toHaveText('この回 0回再生');
+  await page.getByRole('button', { name: '再生' }).click();
+  await expect.poll(() => media.evaluate((m) => m.currentTime >= 4.9), { intervals: [100], timeout: 10_000 }).toBe(true);
+  await page.getByRole('button', { name: '一時停止' }).click();
+  expect(await media.evaluate((m) => m.ended)).toBe(false);
+  await expect(page.locator('#episode-plays')).toHaveText('この回 1回再生');
+  await expect(page.locator('#listen-feedback')).toContainText('お疲れさま！');
+
+  // 2) Hitting "最初に戻る" without reaching ended starts a new cycle; playing past 80% counts 2回.
+  await page.getByRole('button', { name: '最初に戻る' }).click();
+  await expect.poll(() => media.evaluate((m) => m.currentTime < 0.2), { intervals: [100] }).toBe(true);
+  await page.getByRole('button', { name: '再生' }).click();
+  await expect.poll(() => media.evaluate((m) => m.currentTime >= 4.9), { intervals: [100], timeout: 10_000 }).toBe(true);
+  await page.getByRole('button', { name: '一時停止' }).click();
+  await expect(page.locator('#episode-plays')).toHaveText('この回 2回再生');
+
+  // 3) Split listening across a page reload (3.0s + 2.5s >= 4.8s) counts 3回.
+  await page.getByRole('button', { name: '最初に戻る' }).click();
+  await expect.poll(() => media.evaluate((m) => m.currentTime < 0.2), { intervals: [100] }).toBe(true);
+  await page.getByRole('button', { name: '再生' }).click();
+  await expect.poll(() => media.evaluate((m) => m.currentTime >= 3.0), { intervals: [100], timeout: 10_000 }).toBe(true);
+  await page.getByRole('button', { name: '一時停止' }).click();
+  await expect(page.locator('#episode-plays')).toHaveText('この回 2回再生');
+
+  await page.reload();
+  await expect(page.locator('#episode-plays')).toHaveText('この回 2回再生');
+  await page.getByRole('button', { name: '再生' }).click();
+  await expect.poll(() => media.evaluate((m) => m.currentTime >= 2.5), { intervals: [100], timeout: 10_000 }).toBe(true);
+  await page.getByRole('button', { name: '一時停止' }).click();
+  await expect(page.locator('#episode-plays')).toHaveText('この回 3回再生');
+});
+
+test('retries failed completion request on reconnect so play count is not lost', async ({
+  page,
+}) => {
+  await useLibrary(page);
+  const shortWav = silentWav(6); // 80% = 4.8s
+  await page.route(/\/fixture\.wav$/, (route) =>
+    route.fulfill({
+      contentType: 'audio/wav',
+      headers: { 'accept-ranges': 'bytes' },
+      body: shortWav,
+    }),
+  );
+
+  // Fail the first POST /played to simulate a subway/offline drop at 80%.
+  let failOnce = true;
+  await page.route('**/api/episodes/school/played', async (route) => {
+    if (failOnce) {
+      failOnce = false;
+      return route.fulfill({ status: 503, json: { error: 'offline' } });
+    }
+    return route.fallback();
+  });
+
+  await page.goto('/#/play/school');
+  const media = page.locator('#media');
+  await expect(page.locator('#episode-plays')).toHaveText('この回 0回再生');
+  const failedPlayed = page.waitForResponse(
+    (res) => res.url().endsWith('/api/episodes/school/played') && res.status() === 503,
+  );
+  await page.getByRole('button', { name: '再生' }).click();
+  await expect.poll(() => media.evaluate((m) => m.currentTime >= 4.9), { intervals: [100], timeout: 10_000 }).toBe(true);
+  await page.getByRole('button', { name: '一時停止' }).click();
+  await failedPlayed;
+
+  // First POST failed -> still 0回 on screen, but queued in localStorage.
+  await expect(page.locator('#episode-plays')).toHaveText('この回 0回再生');
+
+  // Reconnect (`online` event) -> queued completion is retried and increments to 1回.
+  await page.evaluate(() => window.dispatchEvent(new Event('online')));
+  await expect(page.locator('#episode-plays')).toHaveText('この回 1回再生');
+  await expect(page.locator('#listen-feedback')).toContainText('お疲れさま！');
 });
 
 test('shows and episode pages display published date and duration without timestamp ambiguity', async ({

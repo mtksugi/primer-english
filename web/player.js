@@ -1,88 +1,146 @@
 import { app, esc, heading, back, button, clock, request } from './view.js';
 import { formatDelta, refreshProgress } from './progress.js';
+import { createPlayQueue, createPlayTracker } from './play-tracker.js';
 
 const media = document.querySelector('#media');
 let active = null;
 let dispose = () => {};
 let playError = '';
 let listenFeedback = '';
-let runStart = null;
-let lastPos = 0;
-let listened = 0;
-let unsentListened = 0;
 let pendingPlay = Promise.resolve();
 let speed = Number(localStorage.getItem('primer-speed') || 1);
 const skipSeconds = 10;
-const partialFlushSeconds = 30;
 const speeds = [0.7, 0.8, 0.9, 1, 1.2];
 if (!speeds.includes(speed)) speed = 1;
+const tracker = createPlayTracker({ storage: localStorage });
+const playQueue = createPlayQueue({ storage: localStorage });
+const inFlightQueueIds = new Set();
+let retryQueueRequested = false;
 
 export function leavePlayer() {
   dispose();
   dispose = () => {};
 }
-function sendListening(
-  target,
-  { listenedSec, completed, totalSessionSec = 0, keepalive = false },
-) {
-  if (!target) return;
-  const payload = { completed };
-  if (Number.isFinite(listenedSec) && listenedSec >= 0) {
-    payload.listened_sec = Math.round(listenedSec);
-  }
-  const run = async () => {
-    try {
-      const res = await request(
-        'episodes/' + encodeURIComponent(target.id) + '/played',
-        payload,
-        keepalive ? { keepalive: true } : {},
-      );
-      if (typeof res?.play_count === 'number' && active?.id === target.id) {
-        active.play_count = res.play_count;
+function isHidden() {
+  return document.visibilityState === 'hidden';
+}
+function trackPending(promise) {
+  const settled = promise.catch(() => {});
+  pendingPlay = pendingPlay.then(() => settled, () => settled);
+  return settled;
+}
+function sendQueuedEntry(entry, { keepalive = false, fallbackDuration = 0 } = {}) {
+  if (!entry || inFlightQueueIds.has(entry.id)) return Promise.resolve();
+  inFlightQueueIds.add(entry.id);
+  const payload = {
+    completed: entry.completed,
+    listened_sec: entry.listenedSec,
+    event_id: entry.id,
+  };
+  const useKeepalive = keepalive || isHidden();
+  // Start fetch synchronously so pagehide/background keepalive requests are never delayed by prior promises.
+  const reqPromise = request(
+    'episodes/' + encodeURIComponent(entry.episodeId) + '/played',
+    payload,
+    useKeepalive ? { keepalive: true } : {},
+  );
+  const done = reqPromise
+    .then(async (res) => {
+      playQueue.remove(entry.id);
+      const isActive = active?.id === entry.episodeId;
+      if (typeof res?.play_count === 'number' && isActive) {
+        active.play_count = Math.max(Number(active.play_count || 0), res.play_count);
       }
-      const summary = await refreshProgress();
-      if (completed && active?.id === target.id && media.paused) {
+      const setFeedback = (summary) => {
+        if (!entry.completed || active?.id !== entry.episodeId) return;
         const added = formatDelta(
-          totalSessionSec || listenedSec || target.duration || 0,
+          entry.totalSessionSec || entry.listenedSec || fallbackDuration || 0,
         );
         const todayPart = summary
           ? '（今日 ' + formatDelta(summary.today_seconds) + '）'
           : '';
         listenFeedback = 'お疲れさま！ +' + added + todayPart;
-      }
+      };
+      setFeedback(null);
       media.dispatchEvent(new Event('playbackfeedback'));
-    } catch {
-      if (!completed && active?.id === target.id && listenedSec > 0) {
-        unsentListened += listenedSec;
+      if (!useKeepalive) {
+        const summary = await refreshProgress();
+        if (summary) {
+          setFeedback(summary);
+          media.dispatchEvent(new Event('playbackfeedback'));
+        }
       }
-    }
-  };
-  pendingPlay = pendingPlay.then(run, run);
+    })
+    .catch(() => {
+      /* Keep entry in playQueue so online/visible/next-play retry delivers it. */
+    })
+    .finally(() => {
+      inFlightQueueIds.delete(entry.id);
+      if (retryQueueRequested && inFlightQueueIds.size === 0) {
+        retryQueueRequested = false;
+        flushPlayQueue();
+      }
+    });
+  return trackPending(done);
 }
-function flushPartial(target = active, { keepalive = false } = {}) {
-  if (!target || unsentListened < partialFlushSeconds) return;
-  const sec = Math.round(unsentListened);
-  unsentListened = 0;
-  sendListening(target, { listenedSec: sec, completed: false, keepalive });
+function flushPlayQueue({ keepalive = false, fallbackDurations = null } = {}) {
+  for (const item of playQueue.list()) {
+    if (inFlightQueueIds.has(item.id)) {
+      retryQueueRequested = true;
+      continue;
+    }
+    const fallbackDuration =
+      fallbackDurations?.get(item.episodeId) ||
+      (active?.id === item.episodeId ? active?.duration || 0 : 0);
+    void sendQueuedEntry(item, { keepalive, fallbackDuration });
+  }
+}
+function currentDuration(target = active) {
+  return Number.isFinite(media.duration) && media.duration > 0
+    ? media.duration
+    : Number(target?.duration || 0);
+}
+function dispatchTracking(action, target = active) {
+  if (!action || !target) return;
+  const keepalive = Boolean(action.keepalive) || isHidden();
+  playQueue.enqueue({
+    episodeId: target.id,
+    listenedSec:
+      Number.isFinite(action.listenedSec) && action.listenedSec >= 0
+        ? action.listenedSec
+        : 0,
+    completed: action.type === 'complete',
+    totalSessionSec: action.type === 'complete' ? action.totalSessionSec || 0 : 0,
+  });
+  flushPlayQueue({
+    keepalive,
+    fallbackDurations: new Map([[target.id, target.duration || 0]]),
+  });
 }
 function load(e) {
+  void flushPlayQueue();
   if (
     active?.id === e.id &&
     (active.audio_url === e.audio_url ||
       (!media.error && (!media.paused || media.currentTime > 0)))
   ) {
-    if (typeof e.play_count === 'number') active.play_count = e.play_count;
+    if (typeof e.play_count === 'number') {
+      active.play_count = Math.max(Number(active.play_count || 0), e.play_count);
+    }
     return;
   }
-  if (active && active.id !== e.id) {
-    flushListened(media.currentTime);
-    flushPartial(active);
-  }
-  active = e;
-  runStart = null;
-  lastPos = 0;
-  listened = 0;
-  unsentListened = 0;
+  const previous = active;
+  const switchAction = tracker.switchEpisode(e.id, {
+    currentPos: media.currentTime,
+    duration: currentDuration(previous),
+    playbackRate: media.playbackRate,
+  });
+  if (switchAction && previous) dispatchTracking(switchAction, previous);
+  const preservedPlayCount =
+    previous?.id === e.id
+      ? Math.max(Number(previous.play_count || 0), Number(e.play_count || 0))
+      : Number(e.play_count || 0);
+  active = { ...e, play_count: preservedPlayCount };
   media.src = e.audio_url;
   media.defaultPlaybackRate = speed;
   media.playbackRate = speed;
@@ -114,71 +172,95 @@ export function startPlayer(e) {
   location.hash = '/play/' + e.id;
 }
 function seek(target) {
-  const duration = Number.isFinite(media.duration)
-    ? media.duration
-    : active?.duration;
+  const duration = currentDuration();
   const next = Math.max(0, duration ? Math.min(target, duration) : target);
   if (!Number.isFinite(next)) return;
-  if (next !== media.currentTime && !media.paused)
-    flushListened(media.currentTime);
+  if (next !== media.currentTime && !media.paused) {
+    dispatchTracking(
+      tracker.onBeforeSeek(media.currentTime, duration, {
+        paused: media.paused,
+        hidden: isHidden(),
+        playbackRate: media.playbackRate,
+      }),
+    );
+  }
   // WebKit can leave a seek to the endpoint marked as playing.
   if (next === media.duration && !media.paused) media.pause();
   media.currentTime = next;
 }
-function flushListened(pos = lastPos) {
-  if (runStart === null) return;
-  const delta = Math.max(0, pos - runStart);
-  listened += delta;
-  unsentListened += delta;
-  runStart = null;
-}
 media.addEventListener('play', () => {
   listenFeedback = '';
-  runStart = media.currentTime;
-  lastPos = media.currentTime;
+  tracker.onPlay(media.currentTime, { seeking: media.seeking });
 });
-media.addEventListener('seeking', () => flushListened(lastPos));
+media.addEventListener('seeking', () => {
+  dispatchTracking(
+    tracker.onSeeking(currentDuration(), {
+      hidden: isHidden(),
+      playbackRate: media.playbackRate,
+    }),
+  );
+});
 media.addEventListener('seeked', () => {
-  lastPos = media.currentTime;
-  if (!media.paused) runStart = media.currentTime;
+  tracker.onSeeked(media.currentTime, currentDuration(), {
+    paused: media.paused,
+  });
 });
 media.addEventListener('timeupdate', () => {
-  if (!media.paused && !media.seeking) lastPos = media.currentTime;
+  dispatchTracking(
+    tracker.onTimeUpdate(media.currentTime, currentDuration(), {
+      paused: media.paused,
+      seeking: media.seeking,
+      hidden: isHidden(),
+      playbackRate: media.playbackRate,
+    }),
+  );
 });
 media.addEventListener('pause', () => {
-  flushListened(media.currentTime);
-  if (!media.ended) flushPartial(active);
+  dispatchTracking(
+    tracker.onPause(media.currentTime, currentDuration(), {
+      ended: media.ended,
+      hidden: isHidden(),
+      playbackRate: media.playbackRate,
+    }),
+  );
 });
-document.addEventListener('visibilitychange', () => {
-  if (document.visibilityState === 'hidden' && active) {
-    if (!media.paused && !media.seeking) {
-      flushListened(media.currentTime);
-      runStart = media.currentTime;
-    }
-    flushPartial(active, { keepalive: true });
+media.addEventListener('error', () => {
+  dispatchTracking(
+    tracker.onError(media.currentTime, currentDuration(), {
+      hidden: isHidden(),
+      playbackRate: media.playbackRate,
+    }),
+  );
+});
+function flushOnLeave() {
+  if (active) {
+    dispatchTracking(
+      tracker.onHide(media.currentTime, currentDuration(), {
+        paused: media.paused,
+        seeking: media.seeking,
+        playbackRate: media.playbackRate,
+      }),
+    );
   }
+  flushPlayQueue({ keepalive: true });
+}
+document.addEventListener('visibilitychange', () => {
+  if (document.visibilityState === 'hidden') flushOnLeave();
+  else flushPlayQueue();
 });
+window.addEventListener('pagehide', flushOnLeave);
+window.addEventListener('online', () => flushPlayQueue());
 media.addEventListener('ended', () => {
   const target = active;
-  const duration = Number.isFinite(media.duration)
-    ? media.duration
-    : target?.duration || 0;
-  flushListened(duration || media.currentTime);
-  const completedSession = listened;
-  const unsent = Math.round(unsentListened);
-  listened = 0;
-  unsentListened = 0;
-  lastPos = 0;
-  if (target && (duration > 0 ? completedSession >= duration * 0.5 : completedSession > 0)) {
-    sendListening(target, {
-      listenedSec: unsent,
-      completed: true,
-      totalSessionSec: Math.round(completedSession),
-    });
-  } else if (target && unsent >= partialFlushSeconds) {
-    sendListening(target, { listenedSec: unsent, completed: false });
-  }
+  dispatchTracking(
+    tracker.onEnded(media.currentTime, currentDuration(target), {
+      hidden: isHidden(),
+      playbackRate: media.playbackRate,
+    }),
+    target,
+  );
 });
+void flushPlayQueue();
 export function waitPendingPlay() {
   return pendingPlay;
 }
@@ -355,8 +437,11 @@ export function playerView({ episode: e, primer, segments }) {
     media.addEventListener(name, update, { signal: controller.signal });
   dispose = () => controller.abort();
   toggle.onclick = () => {
-    if (media.paused) {
-      if (media.error) media.load();
+    if (media.paused || media.error) {
+      if (media.error) {
+        media.load();
+        tracker.onSeeked(0, currentDuration(), { paused: true });
+      }
       void play();
     } else media.pause();
   };

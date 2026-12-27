@@ -123,6 +123,15 @@ button.primary, .button.primary, a.primary, .filter-toggle[aria-pressed="true"] 
 }
 button:disabled { color: #626a7b; border-color: var(--line); background: #e9ecf4; cursor: wait; }
 button.quiet, .button.quiet { color: var(--accent); background: transparent; border-color: transparent; }
+.icon-button {
+  display: inline-grid;
+  place-items: center;
+  min-width: 44px;
+  padding: 0;
+}
+/* Taps land on the button itself, even when its icon is replaced mid-tap. */
+.icon { display: block; width: 1.4rem; max-width: 100%; height: 1.4rem; pointer-events: none; }
+.controls .icon { width: 2rem; height: 2rem; }
 input:not([type="range"], [type="checkbox"], [type="radio"]), select {
   min-height: 44px;
   max-width: 100%;
@@ -137,7 +146,7 @@ input::placeholder { color: #687488; opacity: 1; }
 input[type="search"], input[type="url"], .search { width: 100%; }
 input[type="range"] { width: 100%; min-height: 44px; accent-color: var(--accent); cursor: pointer; }
 label.field, .field label { display: block; font-weight: 650; }
-.field input, .field select { margin-top: .25rem; }
+.field input { margin-top: .25rem; }
 .panel, .player {
   background: var(--surface);
   border: 1px solid var(--line);
@@ -218,32 +227,37 @@ details[open] { padding-bottom: .65rem; }
   .brand { font-size: 1.48rem; }
   .brand-icon { width: 1.95rem; height: 1.95rem; }
   .list-row { gap: .65rem; }
-  .controls { gap: .4rem; }
-  .controls button { padding-inline: .7rem; }
 }
-.player label:has(select) {
-  display: flex;
-  align-items: center;
-  gap: .6rem;
-  min-height: 44px;
-}
-.player select { flex: 1; min-width: 0; }
+/* Larger text may break inside the time instead of overflowing. */
+.player .toolbar > * { white-space: normal; }
 .player input[type=range] { width: 100%; min-height: 44px; accent-color: var(--accent); }
 /* Leave a preview of the expressions below when opening the reader. */
 .transcript-reader { scroll-margin-block-end: 6rem; }
 .transcript-reader .controls {
-  display: grid;
-  grid-template-columns: 1fr 1fr 1fr;
-  gap: .4rem;
+  justify-content: center;
+  gap: min(.4rem, 1.7vw);
   padding-block: .5rem;
   background: var(--surface);
 }
+.transcript-reader .controls button { flex: 1 1 44px; }
+/* Equal ends, wide enough for the speed in iOS fonts, keep the play button in the centre. Enlarged text may widen the speed so that it stays readable. */
+.transcript-reader .controls :is(#restart, #speed) { flex: none; min-width: clamp(48px, 14vw, 3.25rem); }
+#speed {
+  appearance: none;
+  padding: 0;
+  border-color: transparent;
+  background: transparent;
+  color: var(--accent);
+  font-weight: 650;
+  text-align: center;
+  text-align-last: center;
+}
+#restart .icon { width: 1.4rem; height: 1.4rem; }
 .transcript-reader:has(details[open]) .controls {
   position: sticky;
   bottom: env(safe-area-inset-bottom, 0px);
   border-top: 1px solid var(--line);
 }
-.transcript-reader .controls button { padding-inline: .2rem; }
 .transcript-reader details { padding: 0; margin: 0; }
 .transcript-list {
   max-height: 58vh;
@@ -295,14 +309,7 @@ details[open] { padding-bottom: .65rem; }
   column-gap: .65rem;
 }
 .expression-row > details { border: 0; margin: 0; }
-.speaker {
-  display: grid;
-  place-items: center;
-  padding: 0;
-  width: 44px;
-  height: 44px;
-  color: var(--accent);
-}
+.speaker { color: var(--accent); }
 button.speaker.speaking { color: white; background: var(--accent); }
 .speech-note { grid-column: 1 / -1; font-size: .9rem; color: var(--muted); }
 
@@ -410,13 +417,6 @@ button.speaker.speaking { color: white; background: var(--accent); }
   display: inline-flex;
   align-items: center;
   gap: .25rem;
-}
-.goal-edit-toggle {
-  min-width: 44px;
-  justify-content: center;
-  padding: 0 .45rem;
-  font-size: .8rem;
-  font-weight: 500;
 }
 .goal-form {
   display: flex;
@@ -540,17 +540,8 @@ button.speaker.speaking { color: white; background: var(--accent); }
 }
 .celebration-close {
   flex-shrink: 0;
-  width: 44px;
-  min-width: 44px;
-  height: 44px;
-  padding: 0;
-  margin: -.3rem 0 -.3rem 0;
-  display: grid;
-  place-items: center;
-  font-size: 1.15rem;
-  font-weight: 400;
+  margin-block: -.3rem;
   color: var(--muted);
-  white-space: nowrap;
 }
 .celebration-body { min-width: 0; }
 .celebration-body strong { display: block; color: var(--accent-strong); font-size: 1rem; }

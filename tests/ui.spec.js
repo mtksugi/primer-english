@@ -531,8 +531,8 @@ test.describe('Phase 3 · listening to an episode', () => {
       page.getByText(segments[2].text, { exact: true }),
     ).toBeVisible();
     const speed = page.getByRole('combobox', { name: '再生速度' });
-    const speedLabel = speed.locator('..');
-    expect((await speedLabel.boundingBox()).height).toBeGreaterThanOrEqual(44);
+    const speedBox = await speed.boundingBox();
+    expect(Math.min(speedBox.width, speedBox.height)).toBeGreaterThanOrEqual(44);
     await speed.selectOption('0.8');
     await expect.poll(() => media.evaluate((m) => m.playbackRate)).toBe(0.8);
     await page.locator('.vocab-list').getByRole('button', { name: /blanket ban/ }).click();
@@ -580,7 +580,7 @@ test('rapid taps on playback controls never count as a double-tap zoom, while pi
   const targets = page.locator('button:visible, summary:visible, select:visible');
   expect(await targets.count()).toBeGreaterThan(5);
   for (const target of await targets.all())
-    expect(await target.evaluate(ignoresDoubleTap), await target.textContent()).toBe(true);
+    expect(await target.evaluate(ignoresDoubleTap), await target.evaluate(el => el.outerHTML)).toBe(true);
 
   // A thumb can also land in the gap between two controls.
   const controls = page.getByRole('group', { name: '再生操作' });
@@ -592,6 +592,87 @@ test('rapid taps on playback controls never count as a double-tap zoom, while pi
     'content',
     /user-scalable|maximum-scale/,
   );
+});
+
+test('standard controls are named icons that stay large enough and on one line on narrow phones', async ({ page }) => {
+  await useEpisode(page, 'ready');
+  await useAudio(page);
+  await page.goto('/#/play/school');
+  await page.locator('.progress-trigger').click();
+  const control = (name) => page.getByRole('button', { name, exact: true });
+  const names = ['10秒戻る', '再生', '10秒進む', '最初に戻る', '年間目標を変更', '閉じる'];
+  for (const width of [390, 320]) {
+    await page.setViewportSize({ width, height: 664 });
+    for (const name of names) {
+      await expect(control(name)).toHaveClass(/icon-button/);
+      await expect(control(name).locator('svg')).toBeVisible();
+      const box = await control(name).boundingBox();
+      expect(box.width, name).toBeGreaterThanOrEqual(44);
+      expect(box.height, name).toBeGreaterThanOrEqual(44);
+    }
+    // One symmetrical row holds every playback control, with play in the centre.
+    const row = await page.locator('.controls > *').evaluateAll((items) => items.map((el) => {
+      const { left, right, width, height, top } = el.getBoundingClientRect();
+      return { name: el.ariaLabel, middle: (left + right) / 2, width, height, top };
+    }));
+    expect(row.map(({ name }) => name)).toEqual(['最初に戻る', '10秒戻る', '再生', '10秒進む', '再生速度']);
+    expect(new Set(row.map(({ top }) => Math.round(top))).size).toBe(1);
+    for (const { name, width: w, height: h } of row) expect(Math.min(w, h), name).toBeGreaterThanOrEqual(44);
+    expect(Math.abs(row[0].width - row[4].width)).toBeLessThan(1);
+    const card = await page.locator('.player').boundingBox();
+    expect(Math.abs(row[2].middle - (card.x + card.width / 2))).toBeLessThan(1);
+    // A long episode or enlarged text must not make the time and count overlap or push anything out of the card.
+    // With text doubled, the last controls may move to a second row, but the speed stays readable.
+    for (const fontSize of ['100%', '200%']) {
+      const { texts, inner, controls, speedFits } = await page.evaluate((size) => {
+        document.documentElement.style.fontSize = size;
+        const texts = [['#progress', '1:02:03 / 1:10:00'], ['#episode-plays', 'この回 128回再生']].map(([id, text]) => {
+          const el = document.querySelector(id);
+          el.textContent = text;
+          const range = document.createRange();
+          range.selectNodeContents(el);
+          return range.getBoundingClientRect().toJSON();
+        });
+        const box = (el) => el.getBoundingClientRect().toJSON();
+        return {
+          texts,
+          inner: box(document.querySelector('.player')),
+          speedFits: (() => {
+            const select = document.querySelector('#speed');
+            const context = document.createElement('canvas').getContext('2d');
+            const { fontWeight, fontSize: px, fontFamily, paddingLeft, paddingRight } = getComputedStyle(select);
+            context.font = [fontWeight, px, fontFamily].join(' ');
+            return context.measureText(select.selectedOptions[0].text).width <=
+              select.clientWidth - parseFloat(paddingLeft) - parseFloat(paddingRight);
+          })(),
+          controls: [...document.querySelectorAll('.controls > *')].map(box),
+        };
+      }, fontSize);
+      expect(speedFits).toBe(true);
+      const [time, plays] = texts;
+      expect(time.right + 4 <= plays.left || time.bottom <= plays.top + 1).toBe(true);
+      for (const box of [...texts, ...controls]) {
+        expect(box.left).toBeGreaterThanOrEqual(inner.left);
+        expect(box.right).toBeLessThanOrEqual(inner.right);
+      }
+      for (const box of controls) expect(Math.min(box.width, box.height)).toBeGreaterThanOrEqual(44);
+    }
+    await page.evaluate(() => { document.documentElement.style.fontSize = ''; });
+    await fitsViewport(page);
+  }
+  // Actions specific to this app keep their words.
+  await expect(page.getByRole('link', { name: '表現の復習' })).toHaveText('表現の復習');
+
+  const toggle = page.locator('#toggle');
+  const playIcon = await toggle.innerHTML();
+  await toggle.focus();
+  await page.keyboard.press('Enter');
+  await expect(toggle).toHaveAccessibleName('一時停止');
+  expect(await toggle.innerHTML()).not.toBe(playIcon);
+  await expect(toggle).toBeFocused();
+  await page.keyboard.press('Space');
+  await expect(toggle).toHaveAccessibleName('再生');
+  expect(await toggle.innerHTML()).toBe(playIcon);
 });
 
 test('a long opening line leaves reading room for the next line and access to expressions on iPhone', async ({ page }) => {
@@ -636,7 +717,7 @@ test('follow the active transcript inside its pane and keep transport controls w
   const forward = page.getByRole('button', { name: '10秒進む' });
   const restart = page.getByRole('button', { name: '最初に戻る' });
   const position = () => media.evaluate(m => m.currentTime);
-  await expect(toggle).toHaveText('一時停止');
+  await expect(toggle).toHaveAccessibleName('一時停止');
   await toggle.click();
   await restart.click();
   await rewind.click();
@@ -644,7 +725,7 @@ test('follow the active transcript inside its pane and keep transport controls w
   await forward.click();
   await forward.click();
   await expect.poll(position).toBe(20);
-  await expect(toggle).toHaveText('再生');
+  await expect(toggle).toHaveAccessibleName('再生');
   await transcript.locator('summary').click();
   const activeLineVisible = () => list.evaluate(pane => {
     const line = pane.querySelector('[aria-current="time"]')?.getBoundingClientRect();
@@ -653,7 +734,7 @@ test('follow the active transcript inside its pane and keep transport controls w
   });
   await expect.poll(activeLineVisible).toBe(true);
   await expect.poll(() => list.evaluate(el => el.scrollTop)).toBeGreaterThan(0);
-  for (const control of [rewind, toggle, forward]) await expect(control).toBeInViewport();
+  for (const control of [restart, rewind, toggle, forward, page.getByRole('combobox', { name: '再生速度' })]) await expect(control).toBeInViewport();
 
   await list.evaluate(el => { el.scrollTop = 0; });
   await expect.poll(activeLineVisible).toBe(false); // Paused reading stays where the listener scrolls.
@@ -668,21 +749,21 @@ test('follow the active transcript inside its pane and keep transport controls w
   expect(await list.evaluate(el => el.contains(document.activeElement))).toBe(false);
   await restart.click();
   await expect.poll(position).toBeLessThan(2);
-  await expect(toggle).toHaveText('一時停止');
+  await expect(toggle).toHaveAccessibleName('一時停止');
   await expect.poll(activeLineVisible).toBe(true);
 
   await transcript.locator('summary').click();
   await media.evaluate(m => { m.currentTime = 43; });
   await forward.click();
   await expect.poll(position).toBe(45);
-  await expect(toggle).toHaveText('再生');
+  await expect(toggle).toHaveAccessibleName('再生');
   await toggle.click();
   await expect.poll(position).toBeLessThan(2);
-  await expect(toggle).toHaveText('一時停止');
+  await expect(toggle).toHaveAccessibleName('一時停止');
   await toggle.click();
   await restart.click();
   await expect.poll(position).toBe(0);
-  await expect(toggle).toHaveText('再生');
+  await expect(toggle).toHaveAccessibleName('再生');
   await expect(list).toBeHidden();
 });
 
@@ -1353,7 +1434,8 @@ test('show listening progress strip on the player, expand heatmap detail, and ce
 
   // Dismiss returns focus to trigger, and reload does not reappear the same milestone.
   const closeCelebration = celebrationCard.getByRole('button', { name: '閉じる' });
-  expect((await closeCelebration.boundingBox()).height).toBeGreaterThanOrEqual(44);
+  const closeBox = await closeCelebration.boundingBox();
+  expect(Math.min(closeBox.width, closeBox.height)).toBeGreaterThanOrEqual(44);
   await closeCelebration.click();
   await expect(celebrationCard).toHaveCount(0);
   await expect(trigger).toBeFocused();

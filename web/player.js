@@ -1,4 +1,4 @@
-import { app, esc, heading, back, button, clock, request } from './view.js';
+import { app, esc, heading, back, clock, icon, iconButton, request } from './view.js';
 import { formatDelta, refreshProgress } from './progress.js';
 import { createPlayQueue, createPlayTracker } from './play-tracker.js';
 
@@ -304,14 +304,8 @@ export function playerView({ episode: e, primer, segments }) {
     (outline.length ? '<dl id="chapter"><dt>今の話題</dt><dd></dd></dl>' : '') +
     '<label class="field">再生位置<input id="seek" type="range" min="0" step="0.1" value="0"></label>' +
     '<div class="toolbar"><p class="time" id="progress"></p>' +
-    '<p class="meta" id="episode-plays"></p>' +
-    button('restart', '最初に戻る', 'quiet') + '</div>' +
+    '<p class="meta" id="episode-plays"></p></div>' +
     '<p class="listen-feedback" role="status" id="listen-feedback"></p>' +
-    '<label class="field">再生速度<select id="speed">' +
-    speeds
-      .map((s) => '<option value="' + s + '">' + s.toFixed(1) + '倍</option>')
-      .join('') +
-    '</select></label>' +
     '<p role="status" id="feedback"></p><div class="transcript-reader">' +
     (segments.length
       ? '<details id="transcript"><summary>文字起こし</summary><ol class="transcript-list" tabindex="0" aria-label="時刻付きの文字起こし">' +
@@ -330,9 +324,15 @@ export function playerView({ episode: e, primer, segments }) {
         '</ol></details>'
       : '') +
     '<div class="controls" role="group" aria-label="再生操作">' +
-    button('rewind', skipSeconds + '秒戻る') +
-    button('toggle', '再生', 'primary') +
-    button('forward', skipSeconds + '秒進む') +
+    iconButton('restart', '最初に戻る', { id: 'restart', kind: 'quiet' }) +
+    iconButton('rewind', skipSeconds + '秒戻る', { id: 'rewind', kind: 'quiet' }) +
+    iconButton('play', '再生', { id: 'toggle', kind: 'primary' }) +
+    iconButton('forward', skipSeconds + '秒進む', { id: 'forward', kind: 'quiet' }) +
+    '<select id="speed" aria-label="再生速度">' +
+    speeds
+      .map((s) => '<option value="' + s + '">' + s.toFixed(1) + '倍</option>')
+      .join('') +
+    '</select>' +
     '</div></div></section>' +
     (vocabulary.length
       ? '<section><h2>英語表現</h2><ul class="vocab-list">' +
@@ -389,7 +389,12 @@ export function playerView({ episode: e, primer, segments }) {
     episodePlays.textContent =
       'この回 ' + Number(active?.play_count || 0) + '回再生';
     listenFeedbackEl.textContent = listenFeedback;
-    toggle.textContent = media.paused ? '再生' : '一時停止';
+    const toggleLabel = media.paused ? '再生' : '一時停止';
+    // timeupdate runs several times a second, so redraw the icon only when the state changes.
+    if (toggle.getAttribute('aria-label') !== toggleLabel) {
+      toggle.setAttribute('aria-label', toggleLabel);
+      toggle.innerHTML = icon(media.paused ? 'play' : 'pause');
+    }
     const shouldSyncSelection =
       !event ||
       !media.paused ||

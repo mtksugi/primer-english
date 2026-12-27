@@ -1,4 +1,5 @@
 import { test, expect } from '@playwright/test';
+import { serveWav, silentWav } from './silent-wav.js';
 
 const feed = 'https://example.org/news.xml';
 const show = { id: 'bbc', title: '6 Minute English', feed_url: feed };
@@ -474,52 +475,11 @@ test.describe('Phase 2 · preparing to listen', () => {
 });
 
 // A real, seekable mono PCM fixture exercises play, pause and seeking in both browser engines.
-function silentWav(seconds) {
-  const rate = 8000;
-  const size = seconds * rate * 2;
-  const bytes = Buffer.alloc(size + 44);
-  bytes.write('RIFF', 0);
-  bytes.writeUInt32LE(size + 36, 4);
-  bytes.write('WAVEfmt ', 8);
-  bytes.writeUInt32LE(16, 16);
-  bytes.writeUInt16LE(1, 20);
-  bytes.writeUInt16LE(1, 22);
-  bytes.writeUInt32LE(rate, 24);
-  bytes.writeUInt32LE(2 * rate, 28);
-  bytes.writeUInt16LE(2, 32);
-  bytes.writeUInt16LE(16, 34);
-  bytes.write('data', 36);
-  bytes.writeUInt32LE(size, 40);
-  return bytes;
-}
-
 async function useAudio(page) {
-  const body = silentWav(45);
-  await page.route(/\/(?:fixture\.wav|api\/episodes\/school\/audio)$/, async (route) => {
-    const range = /^bytes=(\d+)-(\d*)$/.exec(
-      route.request().headers()['range'] ?? '',
-    );
-    if (!range)
-      return route.fulfill({
-        contentType: 'audio/wav',
-        headers: { 'accept-ranges': 'bytes' },
-        body,
-      });
-    const start = Number(range[1]);
-    const end = Math.min(
-      range[2] ? Number(range[2]) : body.length - 1,
-      body.length - 1,
-    );
-    return route.fulfill({
-      status: 206,
-      contentType: 'audio/wav',
-      headers: {
-        'accept-ranges': 'bytes',
-        'content-range': `bytes ${start}-${end}/${body.length}`,
-      },
-      body: body.subarray(start, end + 1),
-    });
-  });
+  await page.route(
+    /\/(?:fixture\.wav|api\/episodes\/school\/audio)$/,
+    serveWav(silentWav(45)),
+  );
 }
 test.describe('Phase 3 · listening to an episode', () => {
   test('receive new study material while playback continues', async ({

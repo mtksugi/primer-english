@@ -35,7 +35,7 @@ npx playwright install chromium webkit
 npm run test:ui
 ```
 
-Nodeのテストは一時SQLiteを使います。ブラウザテストは架空の番組と45秒の音声でライブラリ、生成の失敗と再試行、再生を検証します。GitHub Actionsでも両方を実行します。
+Nodeのテストは一時SQLiteを使います。ブラウザテストは架空の番組と45秒の音声でライブラリ、生成の失敗と再試行、再生を検証します。`tests/app.spec.js` だけは6秒の音声を使い、APIを模擬せず、ローカルのWorkerとD1（`.wrangler/e2e`、実行のたびに作り直し）を動かし、再生の記録が画面からDBまで届いて残ることを確かめます。Cloudflareへのログインは不要で、予習の生成は対象外です。GitHub Actionsでも両方を実行します。
 
 ## デプロイ
 

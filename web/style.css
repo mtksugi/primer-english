@@ -419,10 +419,13 @@ button.speaker.speaking { color: white; background: var(--accent); }
   align-items: center;
   gap: .25rem;
 }
+.goal-edit-toggle:focus-visible { outline-offset: 0; }
 /* Leave room for the focus ring around the field. */
-.goal-form .goal-label { gap: .65rem; }
+.goal-form .goal-label { flex-wrap: wrap; gap: .65rem; white-space: nowrap; }
+/* The note covers the total in the same place. */
+.goal-status { display: grid; justify-items: end; margin-inline-start: auto; }
+.goal-status > * { grid-area: 1 / 1; }
 .goal-note { white-space: nowrap; }
-.goal-note:empty { position: absolute; }
 .goal-input {
   width: 5.5rem;
   height: 44px;

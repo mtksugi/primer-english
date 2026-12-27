@@ -1426,8 +1426,8 @@ test('show listening progress strip on the player, expand heatmap detail, and ce
 });
 
 // Records each saved goal. While `gate` is pending the server has not answered yet.
-async function openGoal(page) {
-  await useLibrary(page, { initialProgress: { total_seconds: 3540 } });
+async function openGoal(page, totalSeconds = 3540) {
+  await useLibrary(page, { initialProgress: { total_seconds: totalSeconds } });
   const server = { saved: [], fails: false, gate: null };
   await page.route('**/api/progress/goal', async (route) => {
     const { hours } = route.request().postDataJSON();
@@ -1514,12 +1514,27 @@ test('annual goal keeps an unfinished value across an app switch, and one tap on
   await expect(field).toBeFocused();
   expect(server.saved).toEqual([]);
 
-  await field.fill('200');
+  // Typing goes on where it stopped.
+  await page.keyboard.type('0');
+  await expect(field).toHaveValue('200');
   await detail.getByRole('button', { name: '閉じる' }).click();
   await expect(detail).toBeHidden();
   await expect.poll(() => server.saved).toEqual([200]);
   await page.locator('.progress-trigger').click();
   await expect(detail).toContainText('年間目標 200時間');
+
+  // Mobile Safari can leave the focus in the field when something else is tapped.
+  await page.evaluate(() => document.addEventListener('mousedown', (event) => event.preventDefault()));
+  await edit.click();
+  await field.fill('210');
+  await detail.getByText('直近1年間', { exact: true }).click();
+  await expect(field).toHaveCount(0);
+  await expect(detail).toContainText('年間目標 210時間');
+  await edit.click();
+  await field.fill('220');
+  await detail.getByRole('button', { name: '閉じる' }).click();
+  await expect(detail).toBeHidden();
+  await expect.poll(() => server.saved).toEqual([200, 210, 220]);
 });
 
 test('annual goal reports a failed save for a retry and stores quick edits in order', async ({ page }) => {
@@ -1556,12 +1571,30 @@ test('annual goal reports a failed save for a retry and stores quick edits in or
   await expect(note).toHaveText('保存しました');
   expect(server.saved).toEqual([210, 230]);
   await expect(detail).toContainText('年間目標 230時間');
+
+  // An answer to the previous save does not disturb the next value being typed.
+  const slow = Promise.withResolvers();
+  server.gate = slow.promise;
+  await edit.click();
+  await field.fill('160');
+  await field.press('Enter');
+  await edit.click();
+  await page.keyboard.type('2');
+  const refreshed = page.waitForResponse('**/api/progress');
+  slow.resolve();
+  await refreshed;
+  await page.keyboard.type('00');
+  await expect(field).toHaveValue('200');
+  await field.press('Enter');
+  await expect(note).toHaveText('保存しました');
+  expect(server.saved).toEqual([210, 230, 160, 200]);
 });
 
 test('annual goal editing fits narrow phones without moving the page', async ({ page }) => {
-  const { detail, edit, field, note } = await openGoal(page);
-  for (const width of [390, 320]) {
+  const longTotal = 1234 * 3600 + 56 * 60;
+  for (const [width, totalSeconds] of [[390, 3540], [320, 3540], [320, longTotal]]) {
     await page.setViewportSize({ width, height: 664 });
+    const { detail, edit, field, note } = await openGoal(page, totalSeconds);
     const close = detail.getByRole('button', { name: '閉じる' });
     const before = await close.boundingBox();
     const total = await detail.locator('.goal-total').boundingBox();
@@ -1578,7 +1611,15 @@ test('annual goal editing fits narrow phones without moving the page', async ({ 
     expect(Math.abs((await note.boundingBox()).y - box.y)).toBeLessThan(44);
     expect((await close.boundingBox()).y).toBe(before.y);
     await fitsViewport(page);
-    await page.keyboard.press('Escape');
+    await field.fill('');
+    expect((await close.boundingBox()).y).toBe(before.y);
+    await field.press('Enter');
+    await expect(note).toHaveText('整数1〜2000のみ');
+    expect((await close.boundingBox()).y).toBe(before.y);
+    // The focus ring reaches 3px out of the edit button.
+    await expect(edit).toBeFocused();
+    const label = await detail.getByText('年間目標 150時間').boundingBox();
+    expect((await edit.boundingBox()).x - (label.x + label.width)).toBeGreaterThan(3);
   }
 });
 

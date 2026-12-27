@@ -80,7 +80,12 @@ function stubFetch(t, response) {
 }
 function sentRequest(mock) {
   const [url, options] = mock.calls[0].arguments;
-  return { url, headers: options.headers, body: JSON.parse(options.body) };
+  return {
+    url,
+    method: options.method,
+    headers: options.headers,
+    body: JSON.parse(options.body),
+  };
 }
 
 for (const { id, label, success, unusable } of providers) {
@@ -117,6 +122,20 @@ for (const { id, label, success, unusable } of providers) {
       t.mock.restoreAll();
     }
   });
+  test(`${id}: the shared time limit covers the whole response`, async (t) => {
+    const signal = new AbortController().signal;
+    const limit = t.mock.method(AbortSignal, 'timeout', () => signal).mock;
+    const timeout = new DOMException('timed out', 'TimeoutError');
+    const mock = stubFetch(t, {
+      ok: true,
+      json: async () => {
+        throw timeout;
+      },
+    });
+    await assert.rejects(makePrimer(selected, segments), timeout);
+    assert.deepEqual(limit.calls[0].arguments, [140000]);
+    assert.equal(mock.calls[0].arguments[1].signal, signal);
+  });
   test(`${id}: missing settings fail before any request`, async (t) => {
     const mock = stubFetch(t, Response.json(success));
     const prefix = id.toUpperCase();
@@ -141,19 +160,49 @@ test('PRIMER_PROVIDER alone switches the service; the prompt and schema stay the
   await makePrimer({ ...env, PRIMER_PROVIDER: 'anthropic' }, segments);
   const claude = sentRequest(mock);
 
-  assert.equal(openai.url, 'https://api.openai.com/v1/responses');
-  assert.equal(openai.headers.Authorization, 'Bearer openai-key');
-  assert.equal(openai.body.model, 'openai-model');
-  assert.equal(claude.url, 'https://api.anthropic.com/v1/messages');
-  assert.equal(claude.headers['x-api-key'], 'anthropic-key');
-  assert.equal(claude.headers['anthropic-version'], '2026-10-21');
-  assert.equal(claude.body.model, 'anthropic-model');
-
-  assert.equal(claude.body.system, openai.body.instructions);
-  assert.equal(claude.body.messages[0].content, openai.body.input);
-  assert.deepEqual(claude.body.output_config.format.schema, openai.body.text.format.schema);
-  assert.ok(!JSON.stringify(claude).includes('openai-key'));
-  assert.ok(!JSON.stringify(openai).includes('anthropic-key'));
+  // 指示文とスキーマの中身は両者で同じことだけを確かめ、残りの送信内容は固定する。
+  const { instructions, input } = openai.body;
+  const { schema } = openai.body.text.format;
+  assert.ok(instructions.includes('予習を作る'));
+  assert.equal(input, JSON.stringify(segments.map((s, i) => [i, s.text])));
+  assert.ok(schema.required.includes('summary_ja'));
+  assert.deepEqual(openai, {
+    url: 'https://api.openai.com/v1/responses',
+    method: 'POST',
+    headers: {
+      Authorization: 'Bearer openai-key',
+      'Content-Type': 'application/json',
+    },
+    body: {
+      model: 'openai-model',
+      store: false,
+      reasoning: { effort: 'low' },
+      max_output_tokens: 4500,
+      instructions,
+      input,
+      text: {
+        format: { type: 'json_schema', name: 'episode_primer', strict: true, schema },
+      },
+    },
+  });
+  assert.deepEqual(claude, {
+    url: 'https://api.anthropic.com/v1/messages',
+    method: 'POST',
+    headers: {
+      'x-api-key': 'anthropic-key',
+      'anthropic-version': '2026-10-21',
+      'anthropic-beta': 'server-side-fallback-2026-07-01',
+      'Content-Type': 'application/json',
+    },
+    body: {
+      model: 'anthropic-model',
+      max_tokens: 16000,
+      fallbacks: 'default',
+      system: instructions,
+      messages: [{ role: 'user', content: input }],
+      output_config: { effort: 'medium', format: { type: 'json_schema', schema } },
+    },
+  });
 });
 
 test('an unknown provider is rejected without a request', async (t) => {

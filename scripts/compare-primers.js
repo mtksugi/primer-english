@@ -4,7 +4,7 @@ import { readFile } from 'node:fs/promises';
 import { fileURLToPath } from 'node:url';
 import { unstable_readConfig } from 'wrangler';
 import { providerNames } from '../worker/llm.js';
-import { download } from '../worker/net.js';
+import { download, RequestError } from '../worker/net.js';
 import { makePrimer } from '../worker/primer.js';
 import { parseTranscript } from '../worker/transcript.js';
 
@@ -22,9 +22,12 @@ if (!segments.length) {
   console.error('時刻付きの発話を読み取れませんでした。');
   process.exit(1);
 }
-const { vars } = unstable_readConfig({
-  config: fileURLToPath(new URL('../wrangler.jsonc', import.meta.url)),
-});
+const env = {
+  ...unstable_readConfig({
+    config: fileURLToPath(new URL('../wrangler.jsonc', import.meta.url)),
+  }).vars,
+  ...process.env,
+};
 
 function markdown({ primer, contentRange }) {
   return [
@@ -48,14 +51,17 @@ const results = await Promise.all(
     let body;
     try {
       body = markdown(
-        await makePrimer({ ...vars, ...process.env, PRIMER_PROVIDER: name }, segments),
+        await makePrimer({ ...env, PRIMER_PROVIDER: name }, segments),
       );
     } catch (error) {
       process.exitCode = 1;
-      body = '生成に失敗しました: ' + error.message;
+      // 想定外の例外文にはキーが含まれうるので、種類だけを出す。
+      body =
+        '生成に失敗しました: ' +
+        (error instanceof RequestError ? error.message : error.name);
     }
     const seconds = ((performance.now() - started) / 1000).toFixed(1);
-    return `## ${name}（${seconds}秒）\n\n${body}`;
+    return `## ${name}（${env[name.toUpperCase() + '_MODEL']}、${seconds}秒）\n\n${body}`;
   }),
 );
 console.log([`# 予習の比較\n\n${source}`, ...results].join('\n\n'));

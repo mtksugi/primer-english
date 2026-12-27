@@ -48,7 +48,7 @@ Nodeのテストは一時SQLiteを使います。ブラウザテストは架空�
 
 APIキーはWorker Secretの `OPENAI_API_KEY` / `ANTHROPIC_API_KEY` に、Cloudflareダッシュボードの該当Workerの **設定（Settings）> 変数とシークレット（Variables and Secrets）** か `npx wrangler secret put ANTHROPIC_API_KEY` で登録します。必要なのは選んだ側のキーだけです。キーを登録してから `PRIMER_PROVIDER` を変え、`main` へのマージで反映します。生成済みの予習は変わりません。
 
-切り替える前に、同じ文字起こしから両方の予習を作って比べられます。モデルは `wrangler.jsonc`、キーは環境変数か `.dev.vars` から読み、結果をMarkdownで出力します。実行のたびに両方のAPIの利用料がかかります。
+切り替える前に、同じ文字起こしから両方の予習を作って比べられます。キーは環境変数か `.dev.vars` から、モデルは `wrangler.jsonc` から読み（同名の環境変数があれば優先）、使ったモデル名と一緒に結果をMarkdownで出力します。実行のたびに両方のAPIの利用料がかかります。
 
 ```sh
 npm run --silent compare:primer -- <文字起こしのURLかファイル>

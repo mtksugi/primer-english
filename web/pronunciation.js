@@ -1,11 +1,10 @@
-import { esc } from './view.js';
+import { esc, iconButton } from './view.js';
 
 export function speakerButton(term) {
-  const name = esc(term);
-  return '<button type="button" class="speaker" data-pronounce="' + name +
-    '" aria-label="' + name + ' の発音を聞く" title="発音を聞く">' +
-    '<svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false">' +
-    '<path d="M4 9h4l5-4v14l-5-4H4zM16 9a4 4 0 0 1 0 6m2.5-9a8 8 0 0 1 0 12"/></svg></button>' +
+  return iconButton('speaker', term + ' の発音を聞く', {
+    kind: 'speaker',
+    attrs: ' data-pronounce="' + esc(term) + '" title="発音を聞く"',
+  }) +
     '<span class="speech-note" role="status"></span>';
 }
 

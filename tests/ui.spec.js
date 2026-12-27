@@ -580,7 +580,7 @@ test('rapid taps on playback controls never count as a double-tap zoom, while pi
   const targets = page.locator('button:visible, summary:visible, select:visible');
   expect(await targets.count()).toBeGreaterThan(5);
   for (const target of await targets.all())
-    expect(await target.evaluate(ignoresDoubleTap), await target.textContent()).toBe(true);
+    expect(await target.evaluate(ignoresDoubleTap), await target.evaluate(el => el.outerHTML)).toBe(true);
 
   // A thumb can also land in the gap between two controls.
   const controls = page.getByRole('group', { name: '再生操作' });
@@ -592,6 +592,49 @@ test('rapid taps on playback controls never count as a double-tap zoom, while pi
     'content',
     /user-scalable|maximum-scale/,
   );
+});
+
+test('standard controls are named icons that stay large enough and on one line on narrow phones', async ({ page }) => {
+  await useEpisode(page, 'ready');
+  await useAudio(page);
+  await page.goto('/#/play/school');
+  await page.locator('.progress-trigger').click();
+  const control = (name) => page.getByRole('button', { name, exact: true });
+  const names = ['10秒戻る', '再生', '10秒進む', '最初に戻る', '年間目標を変更', '閉じる'];
+  for (const width of [390, 320]) {
+    await page.setViewportSize({ width, height: 664 });
+    for (const name of names) {
+      await expect(control(name)).toHaveClass(/icon-button/);
+      await expect(control(name).locator('svg')).toBeVisible();
+      const box = await control(name).boundingBox();
+      expect(box.width, name).toBeGreaterThanOrEqual(44);
+      expect(box.height, name).toBeGreaterThanOrEqual(44);
+    }
+    // The position, play count and restart button share one line, even for an hour-long episode.
+    await page.locator('#progress').evaluate((el) => { el.textContent = '1:02:03 / 1:10:00'; });
+    await page.locator('#episode-plays').evaluate((el) => { el.textContent = 'この回 12回再生'; });
+    const middles = await page.locator('.player .toolbar > *').evaluateAll((items) =>
+      items.map((item) => {
+        const { top, height } = item.getBoundingClientRect();
+        return top + height / 2;
+      }),
+    );
+    expect(Math.max(...middles) - Math.min(...middles)).toBeLessThan(2);
+    await fitsViewport(page);
+  }
+  // Actions specific to this app keep their words.
+  await expect(page.getByRole('link', { name: '表現の復習' })).toHaveText('表現の復習');
+
+  const toggle = page.locator('#toggle');
+  const playIcon = await toggle.innerHTML();
+  await toggle.focus();
+  await page.keyboard.press('Enter');
+  await expect(toggle).toHaveAccessibleName('一時停止');
+  expect(await toggle.innerHTML()).not.toBe(playIcon);
+  await expect(toggle).toBeFocused();
+  await page.keyboard.press('Space');
+  await expect(toggle).toHaveAccessibleName('再生');
+  expect(await toggle.innerHTML()).toBe(playIcon);
 });
 
 test('a long opening line leaves reading room for the next line and access to expressions on iPhone', async ({ page }) => {
@@ -636,7 +679,7 @@ test('follow the active transcript inside its pane and keep transport controls w
   const forward = page.getByRole('button', { name: '10秒進む' });
   const restart = page.getByRole('button', { name: '最初に戻る' });
   const position = () => media.evaluate(m => m.currentTime);
-  await expect(toggle).toHaveText('一時停止');
+  await expect(toggle).toHaveAccessibleName('一時停止');
   await toggle.click();
   await restart.click();
   await rewind.click();
@@ -644,7 +687,7 @@ test('follow the active transcript inside its pane and keep transport controls w
   await forward.click();
   await forward.click();
   await expect.poll(position).toBe(20);
-  await expect(toggle).toHaveText('再生');
+  await expect(toggle).toHaveAccessibleName('再生');
   await transcript.locator('summary').click();
   const activeLineVisible = () => list.evaluate(pane => {
     const line = pane.querySelector('[aria-current="time"]')?.getBoundingClientRect();
@@ -668,21 +711,21 @@ test('follow the active transcript inside its pane and keep transport controls w
   expect(await list.evaluate(el => el.contains(document.activeElement))).toBe(false);
   await restart.click();
   await expect.poll(position).toBeLessThan(2);
-  await expect(toggle).toHaveText('一時停止');
+  await expect(toggle).toHaveAccessibleName('一時停止');
   await expect.poll(activeLineVisible).toBe(true);
 
   await transcript.locator('summary').click();
   await media.evaluate(m => { m.currentTime = 43; });
   await forward.click();
   await expect.poll(position).toBe(45);
-  await expect(toggle).toHaveText('再生');
+  await expect(toggle).toHaveAccessibleName('再生');
   await toggle.click();
   await expect.poll(position).toBeLessThan(2);
-  await expect(toggle).toHaveText('一時停止');
+  await expect(toggle).toHaveAccessibleName('一時停止');
   await toggle.click();
   await restart.click();
   await expect.poll(position).toBe(0);
-  await expect(toggle).toHaveText('再生');
+  await expect(toggle).toHaveAccessibleName('再生');
   await expect(list).toBeHidden();
 });
 

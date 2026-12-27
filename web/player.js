@@ -1,4 +1,4 @@
-import { app, esc, heading, back, button, clock, request } from './view.js';
+import { app, esc, heading, back, clock, icon, iconButton, request } from './view.js';
 import { formatDelta, refreshProgress } from './progress.js';
 import { createPlayQueue, createPlayTracker } from './play-tracker.js';
 
@@ -305,7 +305,7 @@ export function playerView({ episode: e, primer, segments }) {
     '<label class="field">再生位置<input id="seek" type="range" min="0" step="0.1" value="0"></label>' +
     '<div class="toolbar"><p class="time" id="progress"></p>' +
     '<p class="meta" id="episode-plays"></p>' +
-    button('restart', '最初に戻る', 'quiet') + '</div>' +
+    iconButton('restart', '最初に戻る', { id: 'restart', kind: 'quiet' }) + '</div>' +
     '<p class="listen-feedback" role="status" id="listen-feedback"></p>' +
     '<label class="field">再生速度<select id="speed">' +
     speeds
@@ -330,9 +330,9 @@ export function playerView({ episode: e, primer, segments }) {
         '</ol></details>'
       : '') +
     '<div class="controls" role="group" aria-label="再生操作">' +
-    button('rewind', skipSeconds + '秒戻る') +
-    button('toggle', '再生', 'primary') +
-    button('forward', skipSeconds + '秒進む') +
+    iconButton('rewind', skipSeconds + '秒戻る', { id: 'rewind' }) +
+    iconButton('play', '再生', { id: 'toggle', kind: 'primary' }) +
+    iconButton('forward', skipSeconds + '秒進む', { id: 'forward' }) +
     '</div></div></section>' +
     (vocabulary.length
       ? '<section><h2>英語表現</h2><ul class="vocab-list">' +
@@ -389,7 +389,12 @@ export function playerView({ episode: e, primer, segments }) {
     episodePlays.textContent =
       'この回 ' + Number(active?.play_count || 0) + '回再生';
     listenFeedbackEl.textContent = listenFeedback;
-    toggle.textContent = media.paused ? '再生' : '一時停止';
+    const toggleLabel = media.paused ? '再生' : '一時停止';
+    // timeupdate runs several times a second, so redraw the icon only when the state changes.
+    if (toggle.getAttribute('aria-label') !== toggleLabel) {
+      toggle.setAttribute('aria-label', toggleLabel);
+      toggle.innerHTML = icon(media.paused ? 'play' : 'pause');
+    }
     const shouldSyncSelection =
       !event ||
       !media.paused ||

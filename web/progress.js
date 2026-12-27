@@ -1,4 +1,4 @@
-import { esc, formatDelta, formatDuration, request } from './view.js';
+import { esc, formatDelta, formatDuration, iconButton, request } from './view.js';
 
 export { formatDelta, formatDuration };
 
@@ -323,7 +323,7 @@ function renderStrip() {
     '時間' +
     (goalEditing
       ? ''
-      : ' <button type="button" class="quiet goal-edit-toggle" aria-label="年間目標を変更">変更</button>') +
+      : iconButton('edit', '年間目標を変更', { kind: 'quiet goal-edit-toggle' })) +
     '</span><span class="meta">' +
     esc(formatDuration(s.total_seconds)) +
     '（' +
@@ -388,7 +388,9 @@ function renderStrip() {
     '</div>' +
     '</div>' +
     '</div>' +
-    '<div class="detail-foot"><button type="button" class="quiet detail-close">閉じる</button></div>' +
+    '<div class="detail-foot">' +
+    iconButton('close', '閉じる', { kind: 'quiet detail-close' }) +
+    '</div>' +
     '</div>' +
     '</div>';
 
@@ -545,7 +547,7 @@ function showCelebration(milestone, summary) {
     esc(milestone.body(summary)) +
     '</p>' +
     '</div>' +
-    '<button type="button" class="quiet celebration-close" aria-label="閉じる">×</button>' +
+    iconButton('close', '閉じる', { kind: 'quiet celebration-close' }) +
     '</div>';
 
   const card = layer.querySelector('.celebration-card');

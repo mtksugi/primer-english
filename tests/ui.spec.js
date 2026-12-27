@@ -1381,25 +1381,6 @@ test('show listening progress strip on the player, expand heatmap detail, and ce
   );
   expect(scrolledToLatest).toBe(true);
 
-  // Edit annual goal inline: check 320px fit, Escape closes editor only, then save updated goal.
-  const editToggle = detail.getByRole('button', { name: '年間目標を変更' });
-  await editToggle.click();
-  const goalInput = detail.locator('.goal-input');
-  await expect(goalInput).toBeFocused();
-  await expect(detail.locator('.goal-daily-hint')).toHaveText('（1日約25分）');
-  await page.setViewportSize({ width: 320, height: 664 });
-  await fitsViewport(page);
-  await page.keyboard.press('Escape');
-  await expect(detail.locator('.goal-form')).toHaveCount(0);
-  await expect(detail).toBeVisible();
-  await expect(editToggle).toBeFocused();
-
-  await editToggle.click();
-  await goalInput.fill('100');
-  await expect(detail.locator('.goal-daily-hint')).toHaveText('（1日約16分）');
-  await detail.getByRole('button', { name: '保存' }).click();
-  await expect(detail).toContainText('年間目標 100時間');
-
   // Narrow viewports fit cleanly while detail panel is expanded.
   for (const width of [390, 320]) {
     await page.setViewportSize({ width, height: 664 });
@@ -1442,6 +1423,163 @@ test('show listening progress strip on the player, expand heatmap detail, and ce
   await page.reload();
   await expect(trigger).toBeVisible();
   await expect(celebrationCard).toHaveCount(0);
+});
+
+// Records each saved goal. While `gate` is pending the server has not answered yet.
+async function openGoal(page) {
+  await useLibrary(page, { initialProgress: { total_seconds: 3540 } });
+  const server = { saved: [], fails: false, gate: null };
+  await page.route('**/api/progress/goal', async (route) => {
+    const { hours } = route.request().postDataJSON();
+    const { fails, gate } = server;
+    server.saved.push(hours);
+    await gate;
+    return fails ? route.abort() : route.fallback();
+  });
+  await page.goto('/');
+  await page.locator('.progress-trigger').click();
+  const detail = page.locator('#progress-detail');
+  return {
+    server,
+    detail,
+    edit: detail.getByRole('button', { name: '年間目標を変更' }),
+    field: detail.getByRole('spinbutton', { name: '年間目標' }),
+    note: detail.locator('.goal-note'),
+  };
+}
+
+test('annual goal saves itself on Done, Enter or a tap outside, and never while typing', async ({ page }) => {
+  const { server, detail, edit, field, note } = await openGoal(page);
+  await expect(detail).toContainText('年間目標 150時間');
+  await edit.click();
+  await expect(field).toBeFocused();
+  await expect(note).toHaveText('1日約25分');
+  await field.fill('1');
+  await field.fill('100');
+  await expect(note).toHaveText('1日約16分');
+  expect(server.saved).toEqual([]);
+
+  // The iPhone number pad has no Return key. Its Done button only takes the focus away.
+  await field.evaluate((el) => el.blur());
+  await expect(note).toHaveText('保存しました');
+  await expect(detail).toContainText('年間目標 100時間');
+  await expect(field).toHaveCount(0);
+
+  await edit.click();
+  await field.fill('120');
+  await field.press('Enter');
+  await expect(edit).toBeFocused();
+  await expect(detail).toContainText('年間目標 120時間');
+
+  await edit.click();
+  await field.fill('130');
+  await detail.getByText('直近1年間', { exact: true }).click();
+  await expect(detail).toContainText('年間目標 130時間');
+  await expect.poll(() => server.saved).toEqual([100, 120, 130]);
+
+  // Leaving the value alone or pressing Escape saves nothing.
+  await edit.click();
+  await detail.getByText('直近1年間', { exact: true }).click();
+  await expect(field).toHaveCount(0);
+  await edit.click();
+  await field.fill('999');
+  await page.keyboard.press('Escape');
+  await expect(field).toHaveCount(0);
+  await expect(detail).toBeVisible();
+  await expect(edit).toBeFocused();
+
+  for (const value of ['', '0', '2001', '12.5']) {
+    await edit.click();
+    await field.fill(value);
+    await field.evaluate((el) => el.blur());
+    await expect(note).toHaveText('整数1〜2000のみ');
+    await expect(detail).toContainText('年間目標 130時間');
+  }
+  expect(server.saved).toEqual([100, 120, 130]);
+  await page.reload();
+  await page.locator('.progress-trigger').click();
+  await expect(detail).toContainText('年間目標 130時間');
+});
+
+test('annual goal keeps an unfinished value across an app switch, and one tap on close saves it', async ({ page }) => {
+  const { server, detail, edit, field } = await openGoal(page);
+  await edit.click();
+  await field.fill('20');
+  // Switching apps fires blur on the field although it stays the active element, then refreshes on return.
+  await field.evaluate((el) => el.dispatchEvent(new FocusEvent('blur')));
+  const refreshed = page.waitForResponse('**/api/progress');
+  await page.evaluate(() => document.dispatchEvent(new Event('visibilitychange')));
+  await refreshed;
+  await expect(field).toHaveValue('20');
+  await expect(field).toBeFocused();
+  expect(server.saved).toEqual([]);
+
+  await field.fill('200');
+  await detail.getByRole('button', { name: '閉じる' }).click();
+  await expect(detail).toBeHidden();
+  await expect.poll(() => server.saved).toEqual([200]);
+  await page.locator('.progress-trigger').click();
+  await expect(detail).toContainText('年間目標 200時間');
+});
+
+test('annual goal reports a failed save for a retry and stores quick edits in order', async ({ page }) => {
+  const { server, detail, edit, field, note } = await openGoal(page);
+  await edit.click();
+  await field.fill('160');
+  await field.press('Enter');
+  await expect(note).toHaveText('保存しました');
+  server.fails = true;
+  await edit.click();
+  await field.fill('200');
+  await detail.getByRole('button', { name: '閉じる' }).click();
+  // The panel opens again, so that a failure is not missed.
+  await expect(detail.getByRole('alert')).toHaveText('200時間に変更できませんでした。');
+  await expect(note).toBeEmpty();
+  await expect(detail).toContainText('年間目標 160時間');
+  server.fails = false;
+  await detail.getByRole('button', { name: 'もう一度試す' }).click();
+  await expect(note).toHaveText('保存しました');
+  await expect(detail.getByRole('alert')).toHaveCount(0);
+  await expect(detail).toContainText('年間目標 200時間');
+
+  const gate = Promise.withResolvers();
+  server.gate = gate.promise;
+  server.saved.length = 0;
+  for (const value of ['210', '220', '230']) {
+    await edit.click();
+    await field.fill(value);
+    await field.press('Enter');
+    await expect(note).toHaveText('保存中…');
+  }
+  expect(server.saved).toEqual([210]);
+  gate.resolve();
+  await expect(note).toHaveText('保存しました');
+  expect(server.saved).toEqual([210, 230]);
+  await expect(detail).toContainText('年間目標 230時間');
+});
+
+test('annual goal editing fits narrow phones without moving the page', async ({ page }) => {
+  const { detail, edit, field, note } = await openGoal(page);
+  for (const width of [390, 320]) {
+    await page.setViewportSize({ width, height: 664 });
+    const close = detail.getByRole('button', { name: '閉じる' });
+    const before = await close.boundingBox();
+    const total = await detail.locator('.goal-total').boundingBox();
+    const bar = await detail.getByRole('progressbar').boundingBox();
+    expect(Math.abs(total.x + total.width - (bar.x + bar.width))).toBeLessThan(1);
+    await edit.click();
+    const box = await field.boundingBox();
+    expect(box.height).toBeGreaterThanOrEqual(44);
+    // The focus ring reaches 6px out of the field.
+    const unit = await detail.getByText('時間', { exact: true }).boundingBox();
+    expect(unit.x - (box.x + box.width)).toBeGreaterThan(6);
+    const track = await detail.getByRole('progressbar').boundingBox();
+    expect(track.y - (box.y + box.height)).toBeGreaterThan(6);
+    expect(Math.abs((await note.boundingBox()).y - box.y)).toBeLessThan(44);
+    expect((await close.boundingBox()).y).toBe(before.y);
+    await fitsViewport(page);
+    await page.keyboard.press('Escape');
+  }
 });
 
 test('counts play at 80% without waiting for ended, repeats via restart, and carries progress across reload', async ({

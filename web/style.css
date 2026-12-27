@@ -413,48 +413,30 @@ button.speaker.speaking { color: white; background: var(--accent); }
   font-size: .84rem;
   font-weight: 600;
 }
+.goal-head { min-height: 44px; }
 .goal-label {
   display: inline-flex;
   align-items: center;
   gap: .25rem;
 }
-.goal-form {
+/* Leave room for the focus ring around the field. */
+.goal-form .goal-label { gap: .65rem; }
+.goal-note { white-space: nowrap; }
+.goal-note:empty { position: absolute; }
+.goal-input {
+  width: 5.5rem;
+  height: 44px;
+}
+.goal-error {
   display: flex;
   align-items: center;
   flex-wrap: wrap;
   gap: .5rem .75rem;
   margin-top: .5rem;
-  margin-bottom: .55rem;
-}
-.goal-form > * + * { margin-top: 0; }
-.goal-input-wrap {
-  display: inline-flex;
-  align-items: center;
-  gap: .35rem;
-  font-size: .88rem;
-  white-space: nowrap;
-}
-.goal-input {
-  width: 5.5rem;
-  height: 44px;
-}
-.goal-actions {
-  display: inline-flex;
-  align-items: center;
-  gap: .4rem;
-  flex-shrink: 0;
-}
-.goal-save, .goal-cancel {
-  white-space: nowrap;
-  flex-shrink: 0;
-}
-.goal-error {
-  margin-top: .35rem;
-  color: var(--warning);
   font-size: .84rem;
 }
 .goal-track {
-  margin-top: .35rem;
+  margin-top: .6rem;
   height: 8px;
   border-radius: 999px;
   background: #e6ebf4;

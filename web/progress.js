@@ -208,13 +208,20 @@ let latestSummary = null;
 let detailOpen = false;
 let goalEditing = false;
 let goalDraft = '';
-let goalError = '';
+let goalPending = null; // Hours shown while they are being saved.
+let goalFailed = null; // Hours that could not be saved, kept for a retry.
+let goalNote = '';
+let goalNoteTimer = null;
+let goalSaves = Promise.resolve();
+let goalSaveSeq = 0;
+let rendering = false;
 let initialized = false;
 let requestSeq = 0;
 let celebrationTimer = null;
 let celebrationFadeTimer = null;
 const CELEBRATION_DURATION_MS = 6000;
 const CELEBRATION_FADE_MS = 280;
+const GOAL_NOTE_MS = 4000;
 
 const stripEl = () => document.querySelector('#progress-strip');
 const celebrationEl = () => document.querySelector('#celebration');
@@ -222,7 +229,176 @@ const celebrationEl = () => document.querySelector('#celebration');
 function dailyMinutesHint(hours) {
   if (!Number.isFinite(hours) || hours <= 0) return '';
   const mins = Math.max(1, Math.round((hours * 60) / 365));
-  return '（1日約' + mins + '分）';
+  return '1日約' + mins + '分';
+}
+
+function shownGoalHours() {
+  return goalPending ?? Math.round(latestSummary.annual_goal_seconds / 3600);
+}
+
+function goalNoteText() {
+  if (goalEditing) return dailyMinutesHint(Number(goalDraft));
+  return goalPending !== null ? '保存中…' : goalNote;
+}
+
+function goalBlock() {
+  const s = latestSummary;
+  const goalHours = shownGoalHours();
+  const goalSeconds = goalHours * 3600;
+  const goalPct = Math.min(
+    100,
+    Math.round((s.total_seconds / Math.max(1, goalSeconds)) * 1000) / 10,
+  );
+  const goalPctLabel = goalPct.toFixed(goalPct >= 10 ? 0 : 1);
+  const total = formatDuration(s.total_seconds);
+  const note = goalNoteText();
+  return (
+    '<div class="goal-head">' +
+    (goalEditing
+      ? '<form class="goal-form" novalidate><label class="goal-label">年間目標' +
+        '<input type="number" inputmode="numeric" class="goal-input" name="hours" min="1" max="2000" step="1" value="' +
+        esc(goalDraft) +
+        '" aria-describedby="goal-note"><span>時間</span></label></form>'
+      : '<span class="goal-label">年間目標 ' +
+        esc(goalHours) +
+        '時間' +
+        iconButton('edit', '年間目標を変更', { kind: 'quiet goal-edit-toggle' }) +
+        '</span>') +
+    '<span class="meta goal-total"' +
+    (note ? ' hidden' : '') +
+    '>' +
+    esc(total) +
+    '（' +
+    esc(goalPctLabel) +
+    '%）</span><span class="meta goal-note" id="goal-note" role="status">' +
+    esc(note) +
+    '</span></div>' +
+    (goalFailed !== null && !goalEditing
+      ? '<div class="goal-error"><p role="alert">' +
+        esc(goalFailed) +
+        '時間に変更できませんでした。</p><button type="button" class="goal-retry">もう一度試す</button></div>'
+      : '') +
+    '<div class="goal-track" role="progressbar" aria-label="年間聴取目標の進捗" aria-valuemin="0" aria-valuemax="' +
+    esc(goalSeconds) +
+    '" aria-valuenow="' +
+    esc(Math.min(s.total_seconds, goalSeconds)) +
+    '" aria-valuetext="' +
+    esc(total + ' / ' + goalHours + '時間（' + goalPctLabel + '%）') +
+    '"><div class="goal-fill" style="width:' +
+    esc(goalPct) +
+    '%"></div></div>'
+  );
+}
+
+function replaceHtml(el, html) {
+  // Removing a focused field fires blur, which must not count as leaving it.
+  rendering = true;
+  el.innerHTML = html;
+  rendering = false;
+}
+
+// Redraws only the goal, so a tap that ends the editing still reaches the button under it.
+function renderGoal() {
+  const block = stripEl()?.querySelector('.goal-block');
+  if (!block) return;
+  replaceHtml(block, goalBlock());
+  bindGoal(block);
+}
+
+function updateGoalNote() {
+  const block = stripEl()?.querySelector('.goal-block');
+  if (!block) return;
+  const text = goalNoteText();
+  block.querySelector('.goal-note').textContent = text;
+  block.querySelector('.goal-total').hidden = Boolean(text);
+}
+
+function showGoalNote(text) {
+  clearTimeout(goalNoteTimer);
+  goalNote = text;
+  updateGoalNote();
+  goalNoteTimer = setTimeout(() => {
+    goalNote = '';
+    updateGoalNote();
+  }, GOAL_NOTE_MS);
+}
+
+function commitGoal() {
+  if (!goalEditing) return;
+  const text = stripEl()?.querySelector('.goal-input')?.value ?? goalDraft;
+  const hours = Number(text);
+  goalEditing = false;
+  if (!text || !Number.isInteger(hours) || hours < 1 || hours > 2000) {
+    renderGoal();
+    showGoalNote('整数1〜2000のみ');
+  } else if (hours === shownGoalHours()) {
+    renderGoal();
+  } else {
+    void saveGoal(hours);
+  }
+}
+
+function saveGoal(hours) {
+  const seq = ++goalSaveSeq;
+  goalPending = hours;
+  goalFailed = null;
+  goalNote = '';
+  renderGoal();
+  // One request at a time, so the last value entered is also the last one stored.
+  goalSaves = goalSaves.then(async () => {
+    if (seq !== goalSaveSeq) return;
+    try {
+      const res = await request('progress/goal', { hours });
+      latestSummary = { ...latestSummary, annual_goal_seconds: res.annual_goal_seconds };
+      if (seq !== goalSaveSeq) return;
+      goalPending = null;
+      if (!(await refreshProgress())) renderStrip();
+      if (seq === goalSaveSeq) showGoalNote('保存しました');
+    } catch {
+      if (seq !== goalSaveSeq) return;
+      goalPending = null;
+      goalFailed = hours;
+      detailOpen = true;
+      renderStrip();
+    }
+  });
+  return goalSaves;
+}
+
+function bindGoal(block) {
+  const editToggle = block.querySelector('.goal-edit-toggle');
+  if (editToggle)
+    editToggle.onclick = () => {
+      goalEditing = true;
+      goalDraft = String(goalFailed ?? shownGoalHours());
+      goalFailed = null;
+      renderGoal();
+      const input = block.querySelector('.goal-input');
+      input.focus();
+      input.select();
+    };
+  const retry = block.querySelector('.goal-retry');
+  if (retry)
+    retry.onclick = () => {
+      void saveGoal(goalFailed);
+      block.querySelector('.goal-edit-toggle').focus();
+    };
+  const form = block.querySelector('.goal-form');
+  if (!form) return;
+  const input = form.hours;
+  input.oninput = () => {
+    goalDraft = input.value;
+    updateGoalNote();
+  };
+  input.onblur = () => {
+    // Switching apps also fires blur, but the field stays active: keep editing.
+    if (!rendering && document.activeElement !== input) commitGoal();
+  };
+  form.onsubmit = (event) => {
+    event.preventDefault();
+    commitGoal();
+    block.querySelector('.goal-edit-toggle').focus();
+  };
 }
 
 function safeLevel(level) {
@@ -237,8 +413,7 @@ function renderStrip() {
   let restoreSelector = null;
   if (activeEl && host.contains(activeEl)) {
     if (activeEl.closest('.goal-input')) restoreSelector = '.goal-input';
-    else if (activeEl.closest('.goal-save')) restoreSelector = '.goal-save';
-    else if (activeEl.closest('.goal-cancel')) restoreSelector = '.goal-cancel';
+    else if (activeEl.closest('.goal-retry')) restoreSelector = '.goal-retry';
     else if (activeEl.closest('.goal-edit-toggle')) restoreSelector = '.goal-edit-toggle';
     else if (activeEl.closest('.detail-close')) restoreSelector = '.detail-close';
     else if (activeEl.closest('.progress-trigger')) restoreSelector = '.progress-trigger';
@@ -251,25 +426,12 @@ function renderStrip() {
     wasOpen && prevScrollEl ? prevScrollEl.scrollLeft : null;
   const s = latestSummary;
   const recent7 = s.days.slice(-7);
-  const goalPct = Math.min(
-    100,
-    Math.round((s.total_seconds / Math.max(1, s.annual_goal_seconds)) * 1000) /
-      10,
-  );
-  const goalHours = Math.round(s.annual_goal_seconds / 3600);
-  const goalPctLabel = goalPct.toFixed(goalPct >= 10 ? 0 : 1);
-  const goalValueText =
-    formatDuration(s.total_seconds) +
-    ' / ' +
-    goalHours +
-    '時間（' +
-    goalPctLabel +
-    '%）';
   const cols = buildHeatmapColumns(s.days);
   const monthLabels = buildMonthLabels(cols);
 
   host.hidden = false;
-  host.innerHTML =
+  replaceHtml(
+    host,
     '<div class="progress-inner">' +
     '<button type="button" class="progress-trigger" aria-expanded="' +
     String(detailOpen) +
@@ -318,41 +480,7 @@ function renderStrip() {
     '個</dd></div>' +
     '</dl>' +
     '<div class="goal-block">' +
-    '<div class="goal-head"><span class="goal-label">年間目標 ' +
-    esc(goalHours) +
-    '時間' +
-    (goalEditing
-      ? ''
-      : iconButton('edit', '年間目標を変更', { kind: 'quiet goal-edit-toggle' })) +
-    '</span><span class="meta">' +
-    esc(formatDuration(s.total_seconds)) +
-    '（' +
-    esc(goalPctLabel) +
-    '%）</span></div>' +
-    (goalEditing
-      ? '<form class="goal-form">' +
-        '<label class="goal-input-wrap"><span class="sr-only">年間目標（時間）</span>' +
-        '<input type="number" inputmode="numeric" class="goal-input" name="hours" min="1" max="2000" step="1" required value="' +
-        esc(goalDraft || String(goalHours)) +
-        '"><span>時間</span><span class="meta goal-daily-hint">' +
-        esc(dailyMinutesHint(Number(goalDraft || goalHours))) +
-        '</span></label>' +
-        '<div class="goal-actions">' +
-        '<button type="submit" class="primary goal-save">保存</button>' +
-        '<button type="button" class="quiet goal-cancel">キャンセル</button>' +
-        '</div>' +
-        '</form>' +
-        (goalError ? '<p class="goal-error" role="alert">' + esc(goalError) + '</p>' : '')
-      : '') +
-    '<div class="goal-track" role="progressbar" aria-label="年間聴取目標の進捗" aria-valuemin="0" aria-valuemax="' +
-    esc(s.annual_goal_seconds) +
-    '" aria-valuenow="' +
-    esc(Math.min(s.total_seconds, s.annual_goal_seconds)) +
-    '" aria-valuetext="' +
-    esc(goalValueText) +
-    '"><div class="goal-fill" style="width:' +
-    esc(goalPct) +
-    '%"></div></div>' +
+    goalBlock() +
     '</div>' +
     '<div class="heatmap-wrap">' +
     '<div class="heatmap-head"><span>直近1年間</span><span class="heatmap-legend" aria-hidden="true">少' +
@@ -392,7 +520,8 @@ function renderStrip() {
     iconButton('close', '閉じる', { kind: 'quiet detail-close' }) +
     '</div>' +
     '</div>' +
-    '</div>';
+    '</div>',
+  );
 
   const trigger = host.querySelector('.progress-trigger');
   const closeBtn = host.querySelector('.detail-close');
@@ -401,76 +530,16 @@ function renderStrip() {
     heatmapScroll.scrollLeft =
       prevScrollLeft !== null ? prevScrollLeft : heatmapScroll.scrollWidth;
   }
-  trigger.onclick = () => {
-    detailOpen = !detailOpen;
-    if (!detailOpen) {
-      goalEditing = false;
-      goalError = '';
-    }
+  const toggleDetail = (open) => {
+    // Mobile Safari can keep the field focused when a button is tapped, so save here as well.
+    commitGoal();
+    detailOpen = open;
     renderStrip();
     host.querySelector('.progress-trigger')?.focus();
   };
-  closeBtn.onclick = () => {
-    detailOpen = false;
-    goalEditing = false;
-    goalError = '';
-    renderStrip();
-    host.querySelector('.progress-trigger')?.focus();
-  };
-
-  const editToggle = host.querySelector('.goal-edit-toggle');
-  if (editToggle) {
-    editToggle.onclick = () => {
-      goalEditing = true;
-      goalDraft = String(goalHours);
-      goalError = '';
-      renderStrip();
-      const input = host.querySelector('.goal-input');
-      input?.focus();
-      input?.select();
-    };
-  }
-  const goalForm = host.querySelector('.goal-form');
-  if (goalForm) {
-    const dailyHint = goalForm.querySelector('.goal-daily-hint');
-    goalForm.hours.oninput = () => {
-      goalDraft = goalForm.hours.value;
-      dailyHint.textContent = dailyMinutesHint(Number(goalDraft));
-    };
-    goalForm.querySelector('.goal-cancel').onclick = () => {
-      goalEditing = false;
-      goalDraft = '';
-      goalError = '';
-      renderStrip();
-      host.querySelector('.goal-edit-toggle')?.focus();
-    };
-    goalForm.onsubmit = async (event) => {
-      event.preventDefault();
-      goalDraft = goalForm.hours.value;
-      const hours = Number(goalDraft);
-      const saveBtn = goalForm.querySelector('.goal-save');
-      saveBtn.disabled = true;
-      goalError = '';
-      try {
-        const res = await request('progress/goal', { hours });
-        goalEditing = false;
-        goalDraft = '';
-        if (typeof res?.annual_goal_seconds === 'number' && latestSummary) {
-          latestSummary = {
-            ...latestSummary,
-            annual_goal_seconds: res.annual_goal_seconds,
-          };
-        }
-        const refreshed = await refreshProgress();
-        if (!refreshed) renderStrip();
-        stripEl()?.querySelector('.goal-edit-toggle')?.focus();
-      } catch (error) {
-        goalError = error.message || '保存できませんでした。';
-        renderStrip();
-        stripEl()?.querySelector('.goal-input')?.focus();
-      }
-    };
-  }
+  trigger.onclick = () => toggleDetail(!detailOpen);
+  closeBtn.onclick = () => toggleDetail(false);
+  bindGoal(host.querySelector('.goal-block'));
 
   if (restoreSelector) {
     const target =
@@ -588,14 +657,17 @@ export async function refreshProgress() {
       if (event.key !== 'Escape') return;
       if (goalEditing) {
         goalEditing = false;
-        goalError = '';
-        renderStrip();
+        renderGoal();
         stripEl()?.querySelector('.goal-edit-toggle')?.focus();
       } else if (detailOpen) {
         detailOpen = false;
         renderStrip();
         stripEl()?.querySelector('.progress-trigger')?.focus();
       }
+    });
+    // Tapping anywhere outside the field ends the editing, even where the browser keeps the focus.
+    document.addEventListener('pointerup', (event) => {
+      if (goalEditing && !event.target.closest?.('.goal-form')) commitGoal();
     });
     document.addEventListener('visibilitychange', () => {
       if (document.visibilityState === 'visible') void refreshProgress();

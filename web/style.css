@@ -236,20 +236,20 @@ details[open] { padding-bottom: .65rem; }
   min-height: 44px;
 }
 .player select { flex: 1; min-width: 0; }
-/* When a long episode or larger text needs room, the play count moves below the time and the restart button stays put. */
-.player .toolbar { flex-wrap: nowrap; }
-.playback-status { display: flex; flex: 1; min-width: 0; flex-wrap: wrap; justify-content: space-between; column-gap: .65rem; }
-.playback-status > * { white-space: normal; }
+/* Larger text may break inside the time instead of overflowing. */
+.player .toolbar > * { white-space: normal; }
 .player input[type=range] { width: 100%; min-height: 44px; accent-color: var(--accent); }
 /* Leave a preview of the expressions below when opening the reader. */
 .transcript-reader { scroll-margin-block-end: 6rem; }
 .transcript-reader .controls {
-  display: grid;
-  grid-template-columns: 1fr 1fr 1fr;
   gap: .4rem;
   padding-block: .5rem;
   background: var(--surface);
 }
+.transcript-reader .controls button { flex: 1 1 44px; }
+/* Going back to the start loses the listener's place, so keep it smaller and apart from the ten-second button. */
+.transcript-reader .controls #restart { flex: none; margin-inline-end: .5rem; }
+#restart .icon { width: 1.4rem; height: 1.4rem; }
 .transcript-reader:has(details[open]) .controls {
   position: sticky;
   bottom: env(safe-area-inset-bottom, 0px);

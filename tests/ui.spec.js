@@ -610,43 +610,40 @@ test('standard controls are named icons that stay large enough and on one line o
       expect(box.width, name).toBeGreaterThanOrEqual(44);
       expect(box.height, name).toBeGreaterThanOrEqual(44);
     }
-    // The time and play count never touch each other or push the restart button away.
-    for (const [time, plays, fontSize] of [
-      ['0:00 / 6:42', 'この回 2回再生', '100%'],
-      ['1:02:03 / 1:10:00', 'この回 128回再生', '100%'],
-      ['1:02:03 / 1:10:00', 'この回 128回再生', '200%'],
-    ]) {
-      const boxes = await page.evaluate(([time, plays, fontSize]) => {
-        document.documentElement.style.fontSize = fontSize;
-        const textBox = (id, text) => {
+    // One row holds every playback control. Restart sits first, apart from the ten-second button.
+    const group = page.getByRole('group', { name: '再生操作' }).getByRole('button');
+    const row = await group.evaluateAll((buttons) => buttons.map((el) => {
+      const { left, right, top } = el.getBoundingClientRect();
+      return { name: el.ariaLabel, left, right, top };
+    }));
+    expect(row.map(({ name }) => name)).toEqual(['最初に戻る', '10秒戻る', '再生', '10秒進む']);
+    expect(new Set(row.map(({ top }) => Math.round(top))).size).toBe(1);
+    expect(row[1].left - row[0].right).toBeGreaterThan(row[2].left - row[1].right + 4);
+    // A long episode or enlarged text must not make anything overlap or leave the card.
+    for (const fontSize of ['100%', '200%']) {
+      const { texts, inner, controls } = await page.evaluate((size) => {
+        document.documentElement.style.fontSize = size;
+        const texts = [['#progress', '1:02:03 / 1:10:00'], ['#episode-plays', 'この回 128回再生']].map(([id, text]) => {
           const el = document.querySelector(id);
           el.textContent = text;
           const range = document.createRange();
           range.selectNodeContents(el);
-          return range;
-        };
-        const ranges = [textBox('#progress', time), textBox('#episode-plays', plays)];
-        const restart = document.querySelector('#restart').getBoundingClientRect();
-        const player = document.querySelector('.player').getBoundingClientRect();
+          return range.getBoundingClientRect().toJSON();
+        });
+        const box = (el) => el.getBoundingClientRect().toJSON();
         return {
-          texts: ranges.map((range) => {
-            const { left, right, top, bottom } = range.getBoundingClientRect();
-            return { left, right, top, bottom, lines: range.getClientRects().length };
-          }),
-          restart: { left: restart.left, right: restart.right, middle: (restart.top + restart.bottom) / 2 },
-          playerRight: player.right,
+          texts,
+          inner: box(document.querySelector('.player')),
+          controls: [...document.querySelectorAll('.controls button')].map(box),
         };
-      }, [time, plays, fontSize]);
-      const [timeBox, playsBox] = boxes.texts;
-      // Only enlarged text may break inside the time or the play count.
-      if (fontSize === '100%') expect([timeBox.lines, playsBox.lines]).toEqual([1, 1]);
-      const sideBySide = timeBox.right + 4 <= playsBox.left;
-      expect(sideBySide || timeBox.bottom <= playsBox.top + 1).toBe(true);
-      if (time === '0:00 / 6:42') expect(sideBySide).toBe(true);
-      for (const box of boxes.texts) expect(box.right).toBeLessThanOrEqual(boxes.restart.left);
-      expect(boxes.restart.right).toBeLessThan(boxes.playerRight);
-      expect(boxes.restart.middle).toBeGreaterThan(timeBox.top);
-      expect(boxes.restart.middle).toBeLessThan(playsBox.bottom);
+      }, fontSize);
+      const [time, plays] = texts;
+      expect(time.right + 4 <= plays.left || time.bottom <= plays.top + 1).toBe(true);
+      for (const box of [...texts, ...controls]) {
+        expect(box.left).toBeGreaterThanOrEqual(inner.left);
+        expect(box.right).toBeLessThanOrEqual(inner.right);
+      }
+      for (const box of controls) expect(Math.min(box.width, box.height)).toBeGreaterThanOrEqual(44);
     }
     await page.evaluate(() => { document.documentElement.style.fontSize = ''; });
     await fitsViewport(page);

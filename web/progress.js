@@ -207,14 +207,20 @@ function buildMonthLabels(cols) {
 let latestSummary = null;
 let detailOpen = false;
 let goalEditing = false;
-let goalDraft = '';
-let goalError = '';
+let goalPending = null; // Hours shown while they are being saved.
+let goalFailed = null; // Hours that could not be saved, kept for a retry.
+let goalNote = '';
+let goalNoteTimer = null;
+let goalSaves = Promise.resolve();
+let goalSaveSeq = 0;
+const drawnHtml = new WeakMap();
 let initialized = false;
 let requestSeq = 0;
 let celebrationTimer = null;
 let celebrationFadeTimer = null;
 const CELEBRATION_DURATION_MS = 6000;
 const CELEBRATION_FADE_MS = 280;
+const GOAL_NOTE_MS = 4000;
 
 const stripEl = () => document.querySelector('#progress-strip');
 const celebrationEl = () => document.querySelector('#celebration');
@@ -222,7 +228,147 @@ const celebrationEl = () => document.querySelector('#celebration');
 function dailyMinutesHint(hours) {
   if (!Number.isFinite(hours) || hours <= 0) return '';
   const mins = Math.max(1, Math.round((hours * 60) / 365));
-  return '（1日約' + mins + '分）';
+  return '1日約' + mins + '分';
+}
+
+function shownGoalHours() {
+  return goalPending ?? Math.round(latestSummary.annual_goal_seconds / 3600);
+}
+
+// Leaves unchanged elements alone, so a refresh never takes the focus, the caret or a tap away.
+function setHtml(el, html) {
+  if (drawnHtml.get(el) === html) return;
+  drawnHtml.set(el, html);
+  el.innerHTML = html;
+}
+
+function renderGoal() {
+  const block = stripEl()?.querySelector('.goal-block');
+  if (!block) return;
+  const s = latestSummary;
+  const goalHours = shownGoalHours();
+  const goalSeconds = goalHours * 3600;
+  const goalPct = Math.min(
+    100,
+    Math.round((s.total_seconds / Math.max(1, goalSeconds)) * 1000) / 10,
+  );
+  const goalPctLabel = goalPct.toFixed(goalPct >= 10 ? 0 : 1);
+  const total = formatDuration(s.total_seconds);
+  setHtml(
+    block.querySelector('.goal-control'),
+    goalEditing
+      ? '<form class="goal-form" novalidate><label class="goal-label">年間目標' +
+          '<input type="number" inputmode="numeric" class="goal-input" name="hours" min="1" max="2000" step="1"' +
+          ' aria-describedby="goal-note"><span>時間</span></label></form>'
+      : '<span class="goal-label"><span>年間目標 <span class="goal-hours"></span>時間</span>' +
+          iconButton('edit', '年間目標を変更', { kind: 'quiet goal-edit-toggle' }) +
+          '</span>',
+  );
+  const input = block.querySelector('.goal-input');
+  if (!input) block.querySelector('.goal-hours').textContent = goalHours;
+  const note = input
+    ? dailyMinutesHint(Number(input.value))
+    : goalPending !== null
+      ? '保存中…'
+      : goalNote;
+  block.querySelector('.goal-note').textContent = note;
+  const totalEl = block.querySelector('.goal-total');
+  totalEl.textContent = total + '（' + goalPctLabel + '%）';
+  totalEl.hidden = goalEditing;
+  // The total keeps its place under the note, so the row does not change its height.
+  totalEl.style.visibility = note ? 'hidden' : '';
+  setHtml(
+    block.querySelector('.goal-failure'),
+    goalFailed !== null
+      ? '<div class="goal-error"><p role="alert">' +
+          esc(goalFailed) +
+          '時間に変更できませんでした。</p><button type="button" class="goal-retry">もう一度試す</button></div>'
+      : '',
+  );
+  const track = block.querySelector('.goal-track');
+  track.setAttribute('aria-valuemax', goalSeconds);
+  track.setAttribute('aria-valuenow', Math.min(s.total_seconds, goalSeconds));
+  track.setAttribute('aria-valuetext', total + ' / ' + goalHours + '時間（' + goalPctLabel + '%）');
+  track.querySelector('.goal-fill').style.width = goalPct + '%';
+}
+
+function showGoalNote(text) {
+  clearTimeout(goalNoteTimer);
+  goalNote = text;
+  renderGoal();
+  goalNoteTimer = setTimeout(() => {
+    goalNote = '';
+    renderGoal();
+  }, GOAL_NOTE_MS);
+}
+
+function startGoalEditing(block) {
+  const value = String(goalFailed ?? shownGoalHours());
+  const head = block.querySelector('.goal-head');
+  // A long total takes a second line. Keep that height while the field replaces it.
+  head.style.minHeight = head.getBoundingClientRect().height + 'px';
+  goalEditing = true;
+  goalFailed = null;
+  renderGoal();
+  const input = block.querySelector('.goal-input');
+  input.value = value;
+  input.oninput = renderGoal;
+  input.onblur = () => {
+    // Switching apps also fires blur, but the field stays active: keep editing.
+    if (document.activeElement !== input) commitGoal();
+  };
+  renderGoal();
+  input.focus();
+  input.select();
+}
+
+function endGoalEditing() {
+  goalEditing = false;
+  stripEl().querySelector('.goal-head').style.minHeight = '';
+  renderGoal();
+}
+
+function commitGoal() {
+  if (!goalEditing) return;
+  const text = stripEl().querySelector('.goal-input').value;
+  const hours = Number(text);
+  endGoalEditing();
+  if (!text || !Number.isInteger(hours) || hours < 1 || hours > 2000) showGoalNote('整数1〜2000のみ');
+  else if (hours !== shownGoalHours()) void saveGoal(hours);
+}
+
+function saveGoal(hours) {
+  const seq = ++goalSaveSeq;
+  goalPending = hours;
+  goalFailed = null;
+  goalNote = '';
+  renderGoal();
+  // One request at a time, so the last value entered is also the last one stored.
+  goalSaves = goalSaves.then(async () => {
+    if (seq !== goalSaveSeq) return;
+    try {
+      const res = await request('progress/goal', { hours });
+      latestSummary = { ...latestSummary, annual_goal_seconds: res.annual_goal_seconds };
+      if (seq !== goalSaveSeq) return;
+      goalPending = null;
+      showGoalNote('保存しました');
+      void refreshProgress();
+    } catch {
+      if (seq !== goalSaveSeq) return;
+      goalPending = null;
+      goalFailed = hours;
+      detailOpen = true;
+      renderStrip();
+    }
+  });
+}
+
+function toggleDetail(open) {
+  // Mobile Safari can keep the field focused when a button is tapped, so save here as well.
+  commitGoal();
+  detailOpen = open;
+  renderStrip();
+  stripEl().querySelector('.progress-trigger').focus();
 }
 
 function safeLevel(level) {
@@ -230,50 +376,63 @@ function safeLevel(level) {
   return Number.isInteger(n) && n >= 0 && n <= 4 ? n : 0;
 }
 
+function buildStrip(host) {
+  host.innerHTML =
+    '<div class="progress-inner">' +
+    '<button type="button" class="progress-trigger" aria-controls="progress-detail"></button>' +
+    '<div id="progress-detail" class="progress-detail" hidden>' +
+    '<dl class="progress-stats"></dl>' +
+    '<div class="goal-block"><div class="goal-head"><div class="goal-control"></div>' +
+    '<div class="goal-status meta"><span class="goal-total"></span>' +
+    '<span class="goal-note" id="goal-note" role="status"></span></div></div>' +
+    '<div class="goal-failure"></div>' +
+    '<div class="goal-track" role="progressbar" aria-label="年間聴取目標の進捗" aria-valuemin="0">' +
+    '<div class="goal-fill"></div></div></div>' +
+    '<div class="heatmap-wrap">' +
+    '<div class="heatmap-head"><span>直近1年間</span><span class="heatmap-legend" aria-hidden="true">少' +
+    [0, 1, 2, 3, 4]
+      .map((lv) => '<span class="grass-cell" data-level="' + lv + '"></span>')
+      .join('') +
+    '多</span></div>' +
+    '<div class="heatmap-scroll" role="img" tabindex="0" aria-label="直近1年間の聴取カレンダー">' +
+    '<div class="heatmap-grid"></div></div></div>' +
+    '<div class="detail-foot">' +
+    iconButton('close', '閉じる', { kind: 'quiet detail-close' }) +
+    '</div></div></div>';
+  host.querySelector('.progress-trigger').onclick = () => toggleDetail(!detailOpen);
+  host.querySelector('.detail-close').onclick = () => toggleDetail(false);
+  const block = host.querySelector('.goal-block');
+  block.onclick = (event) => {
+    if (event.target.closest('.goal-edit-toggle')) startGoalEditing(block);
+    else if (event.target.closest('.goal-retry')) {
+      void saveGoal(goalFailed);
+      block.querySelector('.goal-edit-toggle').focus();
+    }
+  };
+  block.onsubmit = (event) => {
+    event.preventDefault();
+    commitGoal();
+    block.querySelector('.goal-edit-toggle').focus();
+  };
+}
+
 function renderStrip() {
   const host = stripEl();
   if (!host || !latestSummary) return;
-  const activeEl = document.activeElement;
-  let restoreSelector = null;
-  if (activeEl && host.contains(activeEl)) {
-    if (activeEl.closest('.goal-input')) restoreSelector = '.goal-input';
-    else if (activeEl.closest('.goal-save')) restoreSelector = '.goal-save';
-    else if (activeEl.closest('.goal-cancel')) restoreSelector = '.goal-cancel';
-    else if (activeEl.closest('.goal-edit-toggle')) restoreSelector = '.goal-edit-toggle';
-    else if (activeEl.closest('.detail-close')) restoreSelector = '.detail-close';
-    else if (activeEl.closest('.progress-trigger')) restoreSelector = '.progress-trigger';
-  }
-  const liveInput = host.querySelector('.goal-input');
-  if (goalEditing && liveInput) goalDraft = liveInput.value;
-  const prevScrollEl = host.querySelector('.heatmap-scroll');
-  const wasOpen = !host.querySelector('#progress-detail')?.hidden;
-  const prevScrollLeft =
-    wasOpen && prevScrollEl ? prevScrollEl.scrollLeft : null;
+  if (!host.firstElementChild) buildStrip(host);
   const s = latestSummary;
   const recent7 = s.days.slice(-7);
-  const goalPct = Math.min(
-    100,
-    Math.round((s.total_seconds / Math.max(1, s.annual_goal_seconds)) * 1000) /
-      10,
-  );
-  const goalHours = Math.round(s.annual_goal_seconds / 3600);
-  const goalPctLabel = goalPct.toFixed(goalPct >= 10 ? 0 : 1);
-  const goalValueText =
-    formatDuration(s.total_seconds) +
-    ' / ' +
-    goalHours +
-    '時間（' +
-    goalPctLabel +
-    '%）';
   const cols = buildHeatmapColumns(s.days);
   const monthLabels = buildMonthLabels(cols);
+  const trigger = host.querySelector('.progress-trigger');
+  const detail = host.querySelector('#progress-detail');
+  const wasOpen = !detail.hidden;
 
   host.hidden = false;
-  host.innerHTML =
-    '<div class="progress-inner">' +
-    '<button type="button" class="progress-trigger" aria-expanded="' +
-    String(detailOpen) +
-    '" aria-controls="progress-detail">' +
+  detail.hidden = !detailOpen;
+  trigger.setAttribute('aria-expanded', String(detailOpen));
+  setHtml(
+    trigger,
     '<span class="sr-only">聴取の記録 </span>' +
     '<span class="mini-grass" aria-hidden="true">' +
     recent7
@@ -298,12 +457,10 @@ function renderStrip() {
     '</span>' +
     '<span class="progress-caret" aria-hidden="true">' +
     (detailOpen ? '▴' : '▾') +
-    '</span>' +
-    '</button>' +
-    '<div id="progress-detail" class="progress-detail"' +
-    (detailOpen ? '' : ' hidden') +
-    '>' +
-    '<dl class="progress-stats">' +
+    '</span>',
+  );
+  setHtml(
+    host.querySelector('.progress-stats'),
     '<div><dt>累計</dt><dd>' +
     esc(formatDuration(s.total_seconds)) +
     '</dd></div>' +
@@ -315,53 +472,10 @@ function renderStrip() {
     '日</dd></div>' +
     '<div><dt>出会った表現</dt><dd>' +
     esc(s.expression_count) +
-    '個</dd></div>' +
-    '</dl>' +
-    '<div class="goal-block">' +
-    '<div class="goal-head"><span class="goal-label">年間目標 ' +
-    esc(goalHours) +
-    '時間' +
-    (goalEditing
-      ? ''
-      : iconButton('edit', '年間目標を変更', { kind: 'quiet goal-edit-toggle' })) +
-    '</span><span class="meta">' +
-    esc(formatDuration(s.total_seconds)) +
-    '（' +
-    esc(goalPctLabel) +
-    '%）</span></div>' +
-    (goalEditing
-      ? '<form class="goal-form">' +
-        '<label class="goal-input-wrap"><span class="sr-only">年間目標（時間）</span>' +
-        '<input type="number" inputmode="numeric" class="goal-input" name="hours" min="1" max="2000" step="1" required value="' +
-        esc(goalDraft || String(goalHours)) +
-        '"><span>時間</span><span class="meta goal-daily-hint">' +
-        esc(dailyMinutesHint(Number(goalDraft || goalHours))) +
-        '</span></label>' +
-        '<div class="goal-actions">' +
-        '<button type="submit" class="primary goal-save">保存</button>' +
-        '<button type="button" class="quiet goal-cancel">キャンセル</button>' +
-        '</div>' +
-        '</form>' +
-        (goalError ? '<p class="goal-error" role="alert">' + esc(goalError) + '</p>' : '')
-      : '') +
-    '<div class="goal-track" role="progressbar" aria-label="年間聴取目標の進捗" aria-valuemin="0" aria-valuemax="' +
-    esc(s.annual_goal_seconds) +
-    '" aria-valuenow="' +
-    esc(Math.min(s.total_seconds, s.annual_goal_seconds)) +
-    '" aria-valuetext="' +
-    esc(goalValueText) +
-    '"><div class="goal-fill" style="width:' +
-    esc(goalPct) +
-    '%"></div></div>' +
-    '</div>' +
-    '<div class="heatmap-wrap">' +
-    '<div class="heatmap-head"><span>直近1年間</span><span class="heatmap-legend" aria-hidden="true">少' +
-    [0, 1, 2, 3, 4]
-      .map((lv) => '<span class="grass-cell" data-level="' + lv + '"></span>')
-      .join('') +
-    '多</span></div>' +
-    '<div class="heatmap-scroll" role="img" tabindex="0" aria-label="直近1年間の聴取カレンダー">' +
-    '<div class="heatmap-grid">' +
+    '個</dd></div>',
+  );
+  setHtml(
+    host.querySelector('.heatmap-grid'),
     cols
       .map(
         (col, colIndex) =>
@@ -384,101 +498,11 @@ function renderStrip() {
             .join('') +
           '</div>',
       )
-      .join('') +
-    '</div>' +
-    '</div>' +
-    '</div>' +
-    '<div class="detail-foot">' +
-    iconButton('close', '閉じる', { kind: 'quiet detail-close' }) +
-    '</div>' +
-    '</div>' +
-    '</div>';
-
-  const trigger = host.querySelector('.progress-trigger');
-  const closeBtn = host.querySelector('.detail-close');
+      .join(''),
+  );
+  renderGoal();
   const heatmapScroll = host.querySelector('.heatmap-scroll');
-  if (detailOpen && heatmapScroll) {
-    heatmapScroll.scrollLeft =
-      prevScrollLeft !== null ? prevScrollLeft : heatmapScroll.scrollWidth;
-  }
-  trigger.onclick = () => {
-    detailOpen = !detailOpen;
-    if (!detailOpen) {
-      goalEditing = false;
-      goalError = '';
-    }
-    renderStrip();
-    host.querySelector('.progress-trigger')?.focus();
-  };
-  closeBtn.onclick = () => {
-    detailOpen = false;
-    goalEditing = false;
-    goalError = '';
-    renderStrip();
-    host.querySelector('.progress-trigger')?.focus();
-  };
-
-  const editToggle = host.querySelector('.goal-edit-toggle');
-  if (editToggle) {
-    editToggle.onclick = () => {
-      goalEditing = true;
-      goalDraft = String(goalHours);
-      goalError = '';
-      renderStrip();
-      const input = host.querySelector('.goal-input');
-      input?.focus();
-      input?.select();
-    };
-  }
-  const goalForm = host.querySelector('.goal-form');
-  if (goalForm) {
-    const dailyHint = goalForm.querySelector('.goal-daily-hint');
-    goalForm.hours.oninput = () => {
-      goalDraft = goalForm.hours.value;
-      dailyHint.textContent = dailyMinutesHint(Number(goalDraft));
-    };
-    goalForm.querySelector('.goal-cancel').onclick = () => {
-      goalEditing = false;
-      goalDraft = '';
-      goalError = '';
-      renderStrip();
-      host.querySelector('.goal-edit-toggle')?.focus();
-    };
-    goalForm.onsubmit = async (event) => {
-      event.preventDefault();
-      goalDraft = goalForm.hours.value;
-      const hours = Number(goalDraft);
-      const saveBtn = goalForm.querySelector('.goal-save');
-      saveBtn.disabled = true;
-      goalError = '';
-      try {
-        const res = await request('progress/goal', { hours });
-        goalEditing = false;
-        goalDraft = '';
-        if (typeof res?.annual_goal_seconds === 'number' && latestSummary) {
-          latestSummary = {
-            ...latestSummary,
-            annual_goal_seconds: res.annual_goal_seconds,
-          };
-        }
-        const refreshed = await refreshProgress();
-        if (!refreshed) renderStrip();
-        stripEl()?.querySelector('.goal-edit-toggle')?.focus();
-      } catch (error) {
-        goalError = error.message || '保存できませんでした。';
-        renderStrip();
-        stripEl()?.querySelector('.goal-input')?.focus();
-      }
-    };
-  }
-
-  if (restoreSelector) {
-    const target =
-      (restoreSelector === '.detail-close' && !detailOpen
-        ? host.querySelector('.progress-trigger')
-        : host.querySelector(restoreSelector)) || host.querySelector('.progress-trigger');
-    target?.focus();
-  }
+  if (detailOpen && !wasOpen) heatmapScroll.scrollLeft = heatmapScroll.scrollWidth;
 }
 
 function clearCelebrationTimers() {
@@ -587,15 +611,17 @@ export async function refreshProgress() {
     document.addEventListener('keydown', (event) => {
       if (event.key !== 'Escape') return;
       if (goalEditing) {
-        goalEditing = false;
-        goalError = '';
-        renderStrip();
+        endGoalEditing();
         stripEl()?.querySelector('.goal-edit-toggle')?.focus();
       } else if (detailOpen) {
         detailOpen = false;
         renderStrip();
         stripEl()?.querySelector('.progress-trigger')?.focus();
       }
+    });
+    // Tapping anywhere outside the field ends the editing, even where the browser keeps the focus.
+    document.addEventListener('pointerup', (event) => {
+      if (goalEditing && !event.target.closest?.('.goal-form')) commitGoal();
     });
     document.addEventListener('visibilitychange', () => {
       if (document.visibilityState === 'visible') void refreshProgress();

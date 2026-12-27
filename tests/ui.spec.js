@@ -606,6 +606,34 @@ test.describe('Phase 3 · listening to an episode', () => {
   });
 });
 
+test('rapid taps on playback controls never count as a double-tap zoom, while pinch zoom stays available', async ({ page }) => {
+  await useEpisode(page, 'ready');
+  await page.goto('/#/play/school');
+  await page.getByText('文字起こし', { exact: true }).click();
+  // Emulators do not perform Safari's double-tap zoom, so check the rule that turns it off.
+  // WebKit applies it when the tapped element or any of its ancestors has it.
+  const ignoresDoubleTap = (el) => {
+    for (let node = el; node; node = node.parentElement)
+      if (getComputedStyle(node).touchAction === 'manipulation') return true;
+    return false;
+  };
+  const targets = page.locator('button:visible, summary:visible, select:visible');
+  expect(await targets.count()).toBeGreaterThan(5);
+  for (const target of await targets.all())
+    expect(await target.evaluate(ignoresDoubleTap), await target.textContent()).toBe(true);
+
+  // A thumb can also land in the gap between two controls.
+  const controls = page.getByRole('group', { name: '再生操作' });
+  expect(await controls.evaluate(ignoresDoubleTap)).toBe(true);
+
+  // Text can still be enlarged by double-tapping, and the page by pinching.
+  expect(await page.getByRole('heading', { level: 1 }).evaluate(ignoresDoubleTap)).toBe(false);
+  await expect(page.locator('meta[name="viewport"]')).not.toHaveAttribute(
+    'content',
+    /user-scalable|maximum-scale/,
+  );
+});
+
 test('a long opening line leaves reading room for the next line and access to expressions on iPhone', async ({ page }) => {
   await page.setViewportSize({ width: 390, height: 664 });
   const captions = [

@@ -110,3 +110,7 @@ UIデザイナーの案を採用し、一覧では「予習あり」を英語タ
 ## Issue #27　Cloudflare Workers Buildsによるmainマージ時自動デプロイ整備
 
 利用者の方針確認のうえ Cloudflare Workers Builds 連携を採用し、`.nvmrc`（Node 24）・`package.json`（`migrate:remote` / `deploy:production`）・`README.md`（Production branch `main`・非本番ブランチビルドOFF・Build/Deploy コマンド・User API Token の `D1: Edit` 権限および未付与時フォールバック）を整備した。独立コードレビューで `wrangler.jsonc` との整合性（`preview_urls: false`・既存 Secret・Access 設定・D1 名 `primer-english`）、非対話 D1 マイグレーションのバックアップ・ロールバック動作、テスト・ビルド設定を点検し、ドキュメント補足（User API Token と `main` マージ後 Checks の明記）を反映して承認を得た。Node.js 24 で `npm test`（28件）および `npx wrangler deploy --dry-run` の成功を確認した。
+
+## Issue #54　ボタンの連続タップで画面が拡大しないようにする
+
+独立コードレビューで、`touch-action: manipulation` の対象（全ボタン・開閉の見出し・速度選択・再生操作のすき間）、カスケード、文字起こしのスクロールへの影響を点検した。独立UIレビューでは、Chromiumの390px・320px・1280pxで再生操作の連打、文字起こしのスクロール、キーボード操作、390pxで2本指の拡大を確認し、変更前後の画像の差は0ピクセルだった。文字起こしの各行もボタンのため、ダブルタップの拡大は効かなくなる。ダブルタップの拡大はエミュレーションで再現できず、iPhone実機のSafariでの確認が残る。

@@ -306,11 +306,6 @@ export function playerView({ episode: e, primer, segments }) {
     '<div class="toolbar"><p class="time" id="progress"></p>' +
     '<p class="meta" id="episode-plays"></p></div>' +
     '<p class="listen-feedback" role="status" id="listen-feedback"></p>' +
-    '<label class="field">再生速度<select id="speed">' +
-    speeds
-      .map((s) => '<option value="' + s + '">' + s.toFixed(1) + '倍</option>')
-      .join('') +
-    '</select></label>' +
     '<p role="status" id="feedback"></p><div class="transcript-reader">' +
     (segments.length
       ? '<details id="transcript"><summary>文字起こし</summary><ol class="transcript-list" tabindex="0" aria-label="時刻付きの文字起こし">' +
@@ -330,9 +325,14 @@ export function playerView({ episode: e, primer, segments }) {
       : '') +
     '<div class="controls" role="group" aria-label="再生操作">' +
     iconButton('restart', '最初に戻る', { id: 'restart', kind: 'quiet' }) +
-    iconButton('rewind', skipSeconds + '秒戻る', { id: 'rewind' }) +
+    iconButton('rewind', skipSeconds + '秒戻る', { id: 'rewind', kind: 'quiet' }) +
     iconButton('play', '再生', { id: 'toggle', kind: 'primary' }) +
-    iconButton('forward', skipSeconds + '秒進む', { id: 'forward' }) +
+    iconButton('forward', skipSeconds + '秒進む', { id: 'forward', kind: 'quiet' }) +
+    '<select id="speed" aria-label="再生速度">' +
+    speeds
+      .map((s) => '<option value="' + s + '">' + s.toFixed(1) + '倍</option>')
+      .join('') +
+    '</select>' +
     '</div></div></section>' +
     (vocabulary.length
       ? '<section><h2>英語表現</h2><ul class="vocab-list">' +

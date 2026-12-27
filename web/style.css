@@ -228,13 +228,6 @@ details[open] { padding-bottom: .65rem; }
   .brand-icon { width: 1.95rem; height: 1.95rem; }
   .list-row { gap: .65rem; }
 }
-.player label:has(select) {
-  display: flex;
-  align-items: center;
-  gap: .6rem;
-  min-height: 44px;
-}
-.player select { flex: 1; min-width: 0; }
 /* Larger text may break inside the time instead of overflowing. */
 .player .toolbar > * { white-space: normal; }
 .player input[type=range] { width: 100%; min-height: 44px; accent-color: var(--accent); }
@@ -246,8 +239,18 @@ details[open] { padding-bottom: .65rem; }
   background: var(--surface);
 }
 .transcript-reader .controls button { flex: 1 1 44px; }
-/* Going back to the start loses the listener's place, so keep it smaller and apart from the ten-second button. */
-.transcript-reader .controls #restart { flex: none; margin-inline-end: .5rem; }
+/* Equal ends keep the play button in the centre. Enlarged text may widen the speed so that it stays readable. */
+.transcript-reader .controls :is(#restart, #speed) { flex: none; min-width: clamp(44px, 14vw, 3.25rem); }
+#speed {
+  appearance: none;
+  padding: 0;
+  border-color: transparent;
+  background: transparent;
+  color: var(--accent);
+  font-weight: 650;
+  text-align: center;
+  text-align-last: center;
+}
 #restart .icon { width: 1.4rem; height: 1.4rem; }
 .transcript-reader:has(details[open]) .controls {
   position: sticky;

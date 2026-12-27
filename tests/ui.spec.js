@@ -610,19 +610,20 @@ test('standard controls are named icons that stay large enough and on one line o
       expect(box.width, name).toBeGreaterThanOrEqual(44);
       expect(box.height, name).toBeGreaterThanOrEqual(44);
     }
-    // One row holds every playback control. Restart sits first, apart from the ten-second button.
-    const group = page.getByRole('group', { name: '再生操作' }).getByRole('button');
-    const row = await group.evaluateAll((buttons) => buttons.map((el) => {
-      const { left, right, top } = el.getBoundingClientRect();
-      return { name: el.ariaLabel, left, right, top };
+    // One symmetrical row holds every playback control, with play in the centre.
+    const row = await page.locator('.controls > *').evaluateAll((items) => items.map((el) => {
+      const { left, right, width, height, top } = el.getBoundingClientRect();
+      return { name: el.ariaLabel, middle: (left + right) / 2, width, height, top };
     }));
-    expect(row.map(({ name }) => name)).toEqual(['最初に戻る', '10秒戻る', '再生', '10秒進む']);
+    expect(row.map(({ name }) => name)).toEqual(['最初に戻る', '10秒戻る', '再生', '10秒進む', '再生速度']);
     expect(new Set(row.map(({ top }) => Math.round(top))).size).toBe(1);
-    expect(row[1].left - row[0].right).toBeGreaterThan(row[2].left - row[1].right + 4);
+    expect(Math.abs(row[0].width - row[4].width)).toBeLessThan(1);
+    const card = await page.locator('.player').boundingBox();
+    expect(Math.abs(row[2].middle - (card.x + card.width / 2))).toBeLessThan(1);
     // A long episode or enlarged text must not make the time and count overlap or push anything out of the card.
-    // At 320px with text doubled, the last button may move to a second row.
+    // With text doubled, the last controls may move to a second row, but the speed stays readable.
     for (const fontSize of ['100%', '200%']) {
-      const { texts, inner, controls } = await page.evaluate((size) => {
+      const { texts, inner, controls, speedFits } = await page.evaluate((size) => {
         document.documentElement.style.fontSize = size;
         const texts = [['#progress', '1:02:03 / 1:10:00'], ['#episode-plays', 'この回 128回再生']].map(([id, text]) => {
           const el = document.querySelector(id);
@@ -635,9 +636,17 @@ test('standard controls are named icons that stay large enough and on one line o
         return {
           texts,
           inner: box(document.querySelector('.player')),
-          controls: [...document.querySelectorAll('.controls button')].map(box),
+          speedFits: (() => {
+            const select = document.querySelector('#speed');
+            const context = document.createElement('canvas').getContext('2d');
+            const { fontWeight, fontSize: px, fontFamily } = getComputedStyle(select);
+            context.font = [fontWeight, px, fontFamily].join(' ');
+            return context.measureText(select.selectedOptions[0].text).width <= select.clientWidth;
+          })(),
+          controls: [...document.querySelectorAll('.controls > *')].map(box),
         };
       }, fontSize);
+      expect(speedFits).toBe(true);
       const [time, plays] = texts;
       expect(time.right + 4 <= plays.left || time.bottom <= plays.top + 1).toBe(true);
       for (const box of [...texts, ...controls]) {
@@ -723,7 +732,7 @@ test('follow the active transcript inside its pane and keep transport controls w
   });
   await expect.poll(activeLineVisible).toBe(true);
   await expect.poll(() => list.evaluate(el => el.scrollTop)).toBeGreaterThan(0);
-  for (const control of [restart, rewind, toggle, forward]) await expect(control).toBeInViewport();
+  for (const control of [restart, rewind, toggle, forward, page.getByRole('combobox', { name: '再生速度' })]) await expect(control).toBeInViewport();
 
   await list.evaluate(el => { el.scrollTop = 0; });
   await expect.poll(activeLineVisible).toBe(false); // Paused reading stays where the listener scrolls.

@@ -610,16 +610,41 @@ test('standard controls are named icons that stay large enough and on one line o
       expect(box.width, name).toBeGreaterThanOrEqual(44);
       expect(box.height, name).toBeGreaterThanOrEqual(44);
     }
-    // The position, play count and restart button share one line, even for an hour-long episode.
-    await page.locator('#progress').evaluate((el) => { el.textContent = '1:02:03 / 1:10:00'; });
-    await page.locator('#episode-plays').evaluate((el) => { el.textContent = 'この回 12回再生'; });
-    const middles = await page.locator('.player .toolbar > *').evaluateAll((items) =>
-      items.map((item) => {
-        const { top, height } = item.getBoundingClientRect();
-        return top + height / 2;
-      }),
-    );
-    expect(Math.max(...middles) - Math.min(...middles)).toBeLessThan(2);
+    // The time and play count never touch each other or push the restart button away.
+    for (const [time, plays, lines] of [
+      ['0:00 / 6:42', 'この回 2回再生', 1],
+      ['1:02:03 / 1:10:00', 'この回 128回再生', 2],
+    ]) {
+      const boxes = await page.evaluate(([time, plays]) => {
+        const textBox = (id, text) => {
+          const el = document.querySelector(id);
+          el.textContent = text;
+          const range = document.createRange();
+          range.selectNodeContents(el);
+          return range;
+        };
+        const ranges = [textBox('#progress', time), textBox('#episode-plays', plays)];
+        const restart = document.querySelector('#restart').getBoundingClientRect();
+        const player = document.querySelector('.player').getBoundingClientRect();
+        return {
+          texts: ranges.map((range) => {
+            const { left, right, top, bottom } = range.getBoundingClientRect();
+            return { left, right, top, bottom, lines: range.getClientRects().length };
+          }),
+          restart: { left: restart.left, right: restart.right, middle: (restart.top + restart.bottom) / 2 },
+          playerRight: player.right,
+        };
+      }, [time, plays]);
+      const [timeBox, playsBox] = boxes.texts;
+      expect([timeBox.lines, playsBox.lines]).toEqual([1, 1]);
+      const sideBySide = timeBox.right + 4 <= playsBox.left;
+      expect(sideBySide || timeBox.bottom <= playsBox.top + 1).toBe(true);
+      if (lines === 1) expect(sideBySide).toBe(true);
+      for (const box of boxes.texts) expect(box.right).toBeLessThanOrEqual(boxes.restart.left);
+      expect(boxes.restart.right).toBeLessThan(boxes.playerRight);
+      expect(boxes.restart.middle).toBeGreaterThan(timeBox.top);
+      expect(boxes.restart.middle).toBeLessThan(playsBox.bottom);
+    }
     await fitsViewport(page);
   }
   // Actions specific to this app keep their words.
@@ -1396,7 +1421,8 @@ test('show listening progress strip on the player, expand heatmap detail, and ce
 
   // Dismiss returns focus to trigger, and reload does not reappear the same milestone.
   const closeCelebration = celebrationCard.getByRole('button', { name: '閉じる' });
-  expect((await closeCelebration.boundingBox()).height).toBeGreaterThanOrEqual(44);
+  const closeBox = await closeCelebration.boundingBox();
+  expect(Math.min(closeBox.width, closeBox.height)).toBeGreaterThanOrEqual(44);
   await closeCelebration.click();
   await expect(celebrationCard).toHaveCount(0);
   await expect(trigger).toBeFocused();

@@ -130,7 +130,7 @@ button.quiet, .button.quiet { color: var(--accent); background: transparent; bor
   padding: 0;
 }
 /* Taps land on the button itself, even when its icon is replaced mid-tap. */
-.icon { display: block; width: 1.4rem; height: 1.4rem; pointer-events: none; }
+.icon { display: block; width: 1.4rem; max-width: 100%; height: 1.4rem; pointer-events: none; }
 .controls .icon { width: 2rem; height: 2rem; }
 input:not([type="range"], [type="checkbox"], [type="radio"]), select {
   min-height: 44px;
@@ -236,8 +236,10 @@ details[open] { padding-bottom: .65rem; }
   min-height: 44px;
 }
 .player select { flex: 1; min-width: 0; }
-/* Keep the restart button in place when a long episode widens the time. */
+/* When a long episode or larger text needs room, the play count moves below the time and the restart button stays put. */
 .player .toolbar { flex-wrap: nowrap; }
+.playback-status { display: flex; flex: 1; flex-wrap: wrap; justify-content: space-between; column-gap: .65rem; }
+.playback-status > * { white-space: nowrap; }
 .player input[type=range] { width: 100%; min-height: 44px; accent-color: var(--accent); }
 /* Leave a preview of the expressions below when opening the reader. */
 .transcript-reader { scroll-margin-block-end: 6rem; }

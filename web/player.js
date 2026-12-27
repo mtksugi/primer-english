@@ -303,8 +303,8 @@ export function playerView({ episode: e, primer, segments }) {
     '<section class="player">' +
     (outline.length ? '<dl id="chapter"><dt>今の話題</dt><dd></dd></dl>' : '') +
     '<label class="field">再生位置<input id="seek" type="range" min="0" step="0.1" value="0"></label>' +
-    '<div class="toolbar"><p class="time" id="progress"></p>' +
-    '<p class="meta" id="episode-plays"></p>' +
+    '<div class="toolbar"><div class="playback-status"><p class="time" id="progress"></p>' +
+    '<p class="meta" id="episode-plays"></p></div>' +
     iconButton('restart', '最初に戻る', { id: 'restart', kind: 'quiet' }) + '</div>' +
     '<p class="listen-feedback" role="status" id="listen-feedback"></p>' +
     '<label class="field">再生速度<select id="speed">' +

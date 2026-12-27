@@ -227,7 +227,6 @@ details[open] { padding-bottom: .65rem; }
   .brand { font-size: 1.48rem; }
   .brand-icon { width: 1.95rem; height: 1.95rem; }
   .list-row { gap: .65rem; }
-  .controls { gap: .4rem; }
 }
 .player label:has(select) {
   display: flex;

@@ -619,7 +619,8 @@ test('standard controls are named icons that stay large enough and on one line o
     expect(row.map(({ name }) => name)).toEqual(['最初に戻る', '10秒戻る', '再生', '10秒進む']);
     expect(new Set(row.map(({ top }) => Math.round(top))).size).toBe(1);
     expect(row[1].left - row[0].right).toBeGreaterThan(row[2].left - row[1].right + 4);
-    // A long episode or enlarged text must not make anything overlap or leave the card.
+    // A long episode or enlarged text must not make the time and count overlap or push anything out of the card.
+    // At 320px with text doubled, the last button may move to a second row.
     for (const fontSize of ['100%', '200%']) {
       const { texts, inner, controls } = await page.evaluate((size) => {
         document.documentElement.style.fontSize = size;
@@ -722,7 +723,7 @@ test('follow the active transcript inside its pane and keep transport controls w
   });
   await expect.poll(activeLineVisible).toBe(true);
   await expect.poll(() => list.evaluate(el => el.scrollTop)).toBeGreaterThan(0);
-  for (const control of [rewind, toggle, forward]) await expect(control).toBeInViewport();
+  for (const control of [restart, rewind, toggle, forward]) await expect(control).toBeInViewport();
 
   await list.evaluate(el => { el.scrollTop = 0; });
   await expect.poll(activeLineVisible).toBe(false); // Paused reading stays where the listener scrolls.

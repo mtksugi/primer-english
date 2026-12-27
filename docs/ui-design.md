@@ -13,7 +13,14 @@
 
 同じ役割のリンク、ボタン、見出し、時間表示には共通の実装を使う。たとえば、語彙のジャンプ時刻の表記を変えたら、予習の章一覧とプレーヤーでも時刻を同じように読めるか確かめる。[共通スタイル](../web/style.css)・[共通の表示処理](../web/view.js)
 
-iPhoneの音声操作を設計するときは、AppleのHuman Interface Guidelinesを参照する。再生や一時停止の意味を端末の標準操作とそろえ、ブラウザの「戻る」、文字サイズの変更、キーボードでの移動と両立させる。再生を変更したときは、画面をロックしたまま同じ回を止め、続きから聴けるかを実機で確かめる。[Apple HIG「Playing audio」](https://developer.apple.com/design/human-interface-guidelines/playing-audio)
+## ボタンの表示と大きさ
+
+- **ボタンには文字を付ける。** アイコンだけにしてよいのは、再生・一時停止、閉じる、発音を聞くスピーカーのように、広く使われる記号で、置かれた場所からも働きが分かる場合に限る。「予習を作る」のようなこのアプリ固有の操作や、取り消せない操作は文字で示す。アイコンだけのボタンにも、読み上げ用の名前（`aria-label`）を付ける。
+- **押せる範囲は縦横とも44px以上にする。** 見た目を小さくする場合も、余白を含めた押せる範囲で44pxを確保し、隣のボタンと重ねない。
+
+## 参照する資料
+
+iPhoneの音声操作を設計するときは、AppleのHuman Interface Guidelinesを参照する。再生や一時停止の意味を端末の標準操作とそろえ、ブラウザの「戻る」、文字サイズの変更、キーボードでの移動と両立させる。再生を変更したときは、画面をロックしたまま同じ回を止め、続きから聴けるかを、利用者に実機で確かめてもらう。[Apple HIG「Playing audio」](https://developer.apple.com/design/human-interface-guidelines/playing-audio)
 
 読みやすさやフォーカスの見え方はWCAG、独自の対話部品の役割やキー操作はWAI-ARIA APG、日本語のフォームやエラー表示はデジタル庁デザインシステムを参照する。資料を設計判断に使ったら、該当ページ、参照日、この画面に採用した理由をPRに残す。[WCAG](https://www.w3.org/WAI/standards-guidelines/wcag/)・[WAI-ARIA APG](https://www.w3.org/WAI/ARIA/apg/)・[デジタル庁デザインシステム](https://design.digital.go.jp/dads/)
 

@@ -28,5 +28,6 @@ const server = spawn(
   options,
 );
 server.on('exit', (code) => process.exit(code ?? 1));
+// Wrangler's launcher passes SIGTERM on to its children, but not SIGHUP.
 for (const signal of ['SIGINT', 'SIGTERM', 'SIGHUP'])
-  process.on(signal, () => server.kill(signal));
+  process.on(signal, () => server.kill('SIGTERM'));

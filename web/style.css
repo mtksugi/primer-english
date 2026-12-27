@@ -235,13 +235,13 @@ details[open] { padding-bottom: .65rem; }
 .transcript-reader { scroll-margin-block-end: 6rem; }
 .transcript-reader .controls {
   justify-content: center;
-  gap: .4rem;
+  gap: min(.4rem, 1.7vw);
   padding-block: .5rem;
   background: var(--surface);
 }
 .transcript-reader .controls button { flex: 1 1 44px; }
-/* Equal ends keep the play button in the centre. Enlarged text may widen the speed so that it stays readable. */
-.transcript-reader .controls :is(#restart, #speed) { flex: none; min-width: clamp(44px, 14vw, 3.25rem); }
+/* Equal ends, wide enough for the speed in iOS fonts, keep the play button in the centre. Enlarged text may widen the speed so that it stays readable. */
+.transcript-reader .controls :is(#restart, #speed) { flex: none; min-width: clamp(48px, 14vw, 3.25rem); }
 #speed {
   appearance: none;
   padding: 0;

@@ -15,15 +15,18 @@ const options = {
   // CI=1 skips confirmation prompts, which would wait forever here.
   env: { ...process.env, CI: '1', WRANGLER_SEND_METRICS: 'false' },
 };
+const wrangler = 'node_modules/wrangler/bin/wrangler.js';
 const d1 = (...args) =>
-  execFileSync('npx', ['wrangler', 'd1', ...args, ...local], options);
+  execFileSync(process.execPath, [wrangler, 'd1', ...args, ...local], options);
 
 rmSync(root + state, { recursive: true, force: true });
 d1('migrations', 'apply', 'primer-english');
 d1('execute', 'primer-english', '--file', 'tests/app-seed.sql');
 const server = spawn(
-  'npx',
-  ['wrangler', 'dev', ...local, '--ip', hostname, '--port', port, '--var', 'LOCAL_DEV:yes'],
+  process.execPath,
+  [wrangler, 'dev', ...local, '--ip', hostname, '--port', port, '--var', 'LOCAL_DEV:yes'],
   options,
 );
 server.on('exit', (code) => process.exit(code ?? 1));
+for (const signal of ['SIGINT', 'SIGTERM', 'SIGHUP'])
+  process.on(signal, () => server.kill(signal));

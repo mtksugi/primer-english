@@ -102,6 +102,8 @@ html { scroll-padding-top: calc(5rem + env(safe-area-inset-top)); }
 .toolbar > *, .actions > *, .controls > * { min-width: 0; }
 button, input, select { font: inherit; }
 button, .button, select, summary { cursor: pointer; }
+/* Rapid taps must not trigger Safari's double-tap zoom. .controls covers the gaps between buttons. */
+button, .button, select, summary, .controls { touch-action: manipulation; }
 button, .button {
   min-height: 44px;
   padding: .55rem 1rem;

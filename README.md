@@ -15,7 +15,7 @@
 
 静的なHTML・CSS・JavaScriptをCloudflare Workerから配信します。Cloudflare Accessが全URLを保護し、Workerでも署名・発行元・アプリのAUDを検証します。公開リポジトリに音声、英語の文字起こし、生成済みの予習、APIキーは含めません。
 
-D1に番組、各回の情報、文字起こし、予習を保存します。Workflowsが生成処理を担当し、配信元の時刻付き文字起こし（WebVTT・SRT・Podcast用JSON、Lex Fridmanの公式文字起こし）を優先します。音声認識が必要な回はRSS音声を一度だけ非公開R2（30日で自動削除）へ一時キャッシュし、その同じ音声をフレーム単位で分割してWorkers AIのWhisperに渡します。CBR MP3の冒頭・末尾に広告がある場合はフレーム境界で切り落として時刻を0:00基準にそろえ、再生時も同一オリジンのRange配信で返します。予習はOpenAI Responses APIのGPT-6.2 Solで生成します。キャッシュがない回や失効後は番組の配信元へ接続します。
+D1に番組、各回の情報、文字起こし、予習を保存します。Workflowsが生成処理を担当し、配信元の時刻付き文字起こし（WebVTT・SRT・Podcast用JSON、Lex Fridmanの公式文字起こし）を優先します。音声認識が必要な回はRSS音声を一度だけ非公開R2（30日で自動削除）へ一時キャッシュし、その同じ音声をフレーム単位で分割してWorkers AIのWhisperに渡します。CBR MP3の冒頭・末尾に広告がある場合はフレーム境界で切り落として時刻を0:00基準にそろえ、再生時も同一オリジンのRange配信で返します。予習はOpenAI Responses API（GPT-6.2 Sol）かAnthropic Messages API（Claude Opus 5.6）で生成し、既定はOpenAIです（[切り替え方](#予習を生成するaiの切り替え)）。キャッシュがない回や失効後は番組の配信元へ接続します。
 
 ## 開発とテスト
 
@@ -27,7 +27,7 @@ npx wrangler d1 migrations apply primer-english --local
 npm run dev
 ```
 
-開発時の認証省略はlocalhostに限定されます。生成を試す場合はローカルの `.dev.vars` に `OPENAI_API_KEY` を設定し、Workers AIに接続できるCloudflareアカウントでWranglerにログインします。
+開発時の認証省略はlocalhostに限定されます。生成を試す場合はローカルの `.dev.vars` に、使うAIのAPIキー（`OPENAI_API_KEY` / `ANTHROPIC_API_KEY`）を設定し、Workers AIに接続できるCloudflareアカウントでWranglerにログインします。
 
 ```sh
 npm test
@@ -37,9 +37,28 @@ npm run test:ui
 
 Nodeのテストは一時SQLiteを使います。ブラウザテストは架空の番組と45秒の音声でライブラリ、生成の失敗と再試行、再生を検証します。`tests/app.spec.js` だけは6秒の音声を使い、APIを模擬せず、ローカルのWorkerとD1（`.wrangler/e2e`、実行のたびに作り直し）を動かし、再生の記録が画面からDBまで届いて残ることを確かめます。Cloudflareへのログインは不要で、予習の生成は対象外です。GitHub Actionsでも両方を実行します。
 
+## 予習を生成するAIの切り替え
+
+`wrangler.jsonc` の `vars` で選びます。
+
+| 変数 | 内容 |
+|---|---|
+| `PRIMER_PROVIDER` | `openai`（既定）か `anthropic` |
+| `OPENAI_MODEL` / `ANTHROPIC_MODEL` | それぞれで使うモデル |
+
+APIキーはWorker Secretの `OPENAI_API_KEY` / `ANTHROPIC_API_KEY` に、Cloudflareダッシュボードの該当Workerの **設定（Settings）> 変数とシークレット（Variables and Secrets）** か `npx wrangler secret put ANTHROPIC_API_KEY` で登録します。必要なのは選んだ側のキーだけです。キーを登録してから `PRIMER_PROVIDER` を変え、`main` へのマージで反映します。生成済みの予習は変わりません。
+
+切り替える前に、同じ文字起こしから両方の予習を作って比べられます。モデルは `wrangler.jsonc`、キーは環境変数か `.dev.vars` から読み、結果をMarkdownで出力します。実行のたびに両方のAPIの利用料がかかります。
+
+```sh
+npm run --silent compare:primer -- <文字起こしのURLかファイル>
+```
+
+文字起こしはアプリが対応する形式（WebVTT・SRT・Podcast用JSONなど）で指定します。
+
 ## デプロイ
 
-本番環境は Cloudflare Workers Builds と GitHub リポジトリを連携し、`main` ブランチへのマージ時に自動で D1 マイグレーションと Cloudflare Workers へのデプロイを実行します（GitHub Actions のテスト通過後にマージします）。既存の Worker Secret（`OPENAI_API_KEY`）と Cloudflare Access ポリシーは維持されます。
+本番環境は Cloudflare Workers Builds と GitHub リポジトリを連携し、`main` ブランチへのマージ時に自動で D1 マイグレーションと Cloudflare Workers へのデプロイを実行します（GitHub Actions のテスト通過後にマージします）。既存の Worker Secret（`OPENAI_API_KEY` / `ANTHROPIC_API_KEY`）と Cloudflare Access ポリシーは維持されます。
 
 ### 初回の Cloudflare Workers Builds 設定
 
@@ -59,6 +78,6 @@ Cloudflare ダッシュボードの該当 Worker（`primer-english`）で **設�
 npm run deploy:production
 ```
 
-別アカウントで運用する場合は専用D1を作成し、Wrangler設定のD1 ID、チームドメイン、Access AUDをその環境に合わせます。Workerの全トラフィックに本人のみを許可するAccessポリシーを適用し、Worker Secretに `OPENAI_API_KEY` を登録します。
+別アカウントで運用する場合は専用D1を作成し、Wrangler設定のD1 ID、チームドメイン、Access AUDをその環境に合わせます。Workerの全トラフィックに本人のみを許可するAccessポリシーを適用し、Worker Secretに使うAIのAPIキーを登録します。
 
 [製品仕様](SPEC.md)・[UI設計指針](docs/ui-design.md)・[変更管理と各フェーズのレビュー](CONTRIBUTING.md)・[検証結果](docs/reviews.md)

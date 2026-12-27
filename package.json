@@ -11,7 +11,8 @@
     "migrate:remote": "wrangler d1 migrations apply primer-english --remote",
     "deploy": "wrangler deploy",
     "deploy:production": "npm run migrate:remote && npm run deploy",
-    "test:ui": "playwright test"
+    "test:ui": "playwright test",
+    "compare:primer": "node --env-file-if-exists=.dev.vars scripts/compare-primers.js"
   },
   "dependencies": {
     "fast-xml-parser": "^5.5.0",

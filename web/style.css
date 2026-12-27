@@ -238,8 +238,8 @@ details[open] { padding-bottom: .65rem; }
 .player select { flex: 1; min-width: 0; }
 /* When a long episode or larger text needs room, the play count moves below the time and the restart button stays put. */
 .player .toolbar { flex-wrap: nowrap; }
-.playback-status { display: flex; flex: 1; flex-wrap: wrap; justify-content: space-between; column-gap: .65rem; }
-.playback-status > * { white-space: nowrap; }
+.playback-status { display: flex; flex: 1; min-width: 0; flex-wrap: wrap; justify-content: space-between; column-gap: .65rem; }
+.playback-status > * { white-space: normal; }
 .player input[type=range] { width: 100%; min-height: 44px; accent-color: var(--accent); }
 /* Leave a preview of the expressions below when opening the reader. */
 .transcript-reader { scroll-margin-block-end: 6rem; }

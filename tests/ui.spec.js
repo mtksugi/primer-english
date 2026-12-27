@@ -611,11 +611,13 @@ test('standard controls are named icons that stay large enough and on one line o
       expect(box.height, name).toBeGreaterThanOrEqual(44);
     }
     // The time and play count never touch each other or push the restart button away.
-    for (const [time, plays, lines] of [
-      ['0:00 / 6:42', 'この回 2回再生', 1],
-      ['1:02:03 / 1:10:00', 'この回 128回再生', 2],
+    for (const [time, plays, fontSize] of [
+      ['0:00 / 6:42', 'この回 2回再生', '100%'],
+      ['1:02:03 / 1:10:00', 'この回 128回再生', '100%'],
+      ['1:02:03 / 1:10:00', 'この回 128回再生', '200%'],
     ]) {
-      const boxes = await page.evaluate(([time, plays]) => {
+      const boxes = await page.evaluate(([time, plays, fontSize]) => {
+        document.documentElement.style.fontSize = fontSize;
         const textBox = (id, text) => {
           const el = document.querySelector(id);
           el.textContent = text;
@@ -634,17 +636,19 @@ test('standard controls are named icons that stay large enough and on one line o
           restart: { left: restart.left, right: restart.right, middle: (restart.top + restart.bottom) / 2 },
           playerRight: player.right,
         };
-      }, [time, plays]);
+      }, [time, plays, fontSize]);
       const [timeBox, playsBox] = boxes.texts;
-      expect([timeBox.lines, playsBox.lines]).toEqual([1, 1]);
+      // Only enlarged text may break inside the time or the play count.
+      if (fontSize === '100%') expect([timeBox.lines, playsBox.lines]).toEqual([1, 1]);
       const sideBySide = timeBox.right + 4 <= playsBox.left;
       expect(sideBySide || timeBox.bottom <= playsBox.top + 1).toBe(true);
-      if (lines === 1) expect(sideBySide).toBe(true);
+      if (time === '0:00 / 6:42') expect(sideBySide).toBe(true);
       for (const box of boxes.texts) expect(box.right).toBeLessThanOrEqual(boxes.restart.left);
       expect(boxes.restart.right).toBeLessThan(boxes.playerRight);
       expect(boxes.restart.middle).toBeGreaterThan(timeBox.top);
       expect(boxes.restart.middle).toBeLessThan(playsBox.bottom);
     }
+    await page.evaluate(() => { document.documentElement.style.fontSize = ''; });
     await fitsViewport(page);
   }
   // Actions specific to this app keep their words.

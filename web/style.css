@@ -146,7 +146,7 @@ input::placeholder { color: #687488; opacity: 1; }
 input[type="search"], input[type="url"], .search { width: 100%; }
 input[type="range"] { width: 100%; min-height: 44px; accent-color: var(--accent); cursor: pointer; }
 label.field, .field label { display: block; font-weight: 650; }
-.field input, .field select { margin-top: .25rem; }
+.field input { margin-top: .25rem; }
 .panel, .player {
   background: var(--surface);
   border: 1px solid var(--line);
@@ -234,6 +234,7 @@ details[open] { padding-bottom: .65rem; }
 /* Leave a preview of the expressions below when opening the reader. */
 .transcript-reader { scroll-margin-block-end: 6rem; }
 .transcript-reader .controls {
+  justify-content: center;
   gap: .4rem;
   padding-block: .5rem;
   background: var(--surface);

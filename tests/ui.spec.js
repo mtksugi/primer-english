@@ -531,8 +531,8 @@ test.describe('Phase 3 · listening to an episode', () => {
       page.getByText(segments[2].text, { exact: true }),
     ).toBeVisible();
     const speed = page.getByRole('combobox', { name: '再生速度' });
-    const speedLabel = speed.locator('..');
-    expect((await speedLabel.boundingBox()).height).toBeGreaterThanOrEqual(44);
+    const speedBox = await speed.boundingBox();
+    expect(Math.min(speedBox.width, speedBox.height)).toBeGreaterThanOrEqual(44);
     await speed.selectOption('0.8');
     await expect.poll(() => media.evaluate((m) => m.playbackRate)).toBe(0.8);
     await page.locator('.vocab-list').getByRole('button', { name: /blanket ban/ }).click();
@@ -617,6 +617,7 @@ test('standard controls are named icons that stay large enough and on one line o
     }));
     expect(row.map(({ name }) => name)).toEqual(['最初に戻る', '10秒戻る', '再生', '10秒進む', '再生速度']);
     expect(new Set(row.map(({ top }) => Math.round(top))).size).toBe(1);
+    for (const { name, width: w, height: h } of row) expect(Math.min(w, h), name).toBeGreaterThanOrEqual(44);
     expect(Math.abs(row[0].width - row[4].width)).toBeLessThan(1);
     const card = await page.locator('.player').boundingBox();
     expect(Math.abs(row[2].middle - (card.x + card.width / 2))).toBeLessThan(1);
@@ -639,9 +640,10 @@ test('standard controls are named icons that stay large enough and on one line o
           speedFits: (() => {
             const select = document.querySelector('#speed');
             const context = document.createElement('canvas').getContext('2d');
-            const { fontWeight, fontSize: px, fontFamily } = getComputedStyle(select);
+            const { fontWeight, fontSize: px, fontFamily, paddingLeft, paddingRight } = getComputedStyle(select);
             context.font = [fontWeight, px, fontFamily].join(' ');
-            return context.measureText(select.selectedOptions[0].text).width <= select.clientWidth;
+            return context.measureText(select.selectedOptions[0].text).width <=
+              select.clientWidth - parseFloat(paddingLeft) - parseFloat(paddingRight);
           })(),
           controls: [...document.querySelectorAll('.controls > *')].map(box),
         };

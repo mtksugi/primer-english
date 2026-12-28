@@ -1,7 +1,7 @@
 import { WorkflowEntrypoint } from 'cloudflare:workers';
 import { download } from './net.js';
 import { audioKey, cacheAudio, readTrimMeta, trimCachedAudio } from './audio.js';
-import { parseTranscript, audioPart } from './transcript.js';
+import { parseTranscript, joinSentences, audioPart } from './transcript.js';
 import { makePrimer, sliceSegments, trimPrimerData } from './primer.js';
 const options = {
   retries: { limit: 1, delay: '3 seconds', backoff: 'exponential' },
@@ -21,7 +21,7 @@ export class PrepareEpisode extends WorkflowEntrypoint {
       if (!rows.length) throw new Error('発話を取得できませんでした。');
       await db
         .prepare('UPDATE episodes SET segments=? WHERE id=? AND job=?')
-        .bind(JSON.stringify(rows), id, job)
+        .bind(JSON.stringify(joinSentences(rows)), id, job)
         .run();
     };
     try {

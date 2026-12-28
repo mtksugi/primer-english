@@ -27,7 +27,7 @@ npx wrangler d1 migrations apply primer-english --local
 npm run dev
 ```
 
-開発時の認証省略はlocalhostに限定されます。生成を試す場合はローカルの `.dev.vars` に、使うAIのAPIキー（`OPENAI_API_KEY` / `ANTHROPIC_API_KEY`）を設定し、Workers AIに接続できるCloudflareアカウントでWranglerにログインします。
+開発時の認証省略はlocalhostに限定されます。生成を試す場合はローカルの `.dev.vars` に、使うAIのAPIキー（`OPENAI_API_KEY` / `ANTHROPIC_API_KEY`）を設定し（OpenAIで試すときは `PRIMER_PROVIDER=openai` も加える）、Workers AIに接続できるCloudflareアカウントでWranglerにログインします。
 
 ```sh
 npm test

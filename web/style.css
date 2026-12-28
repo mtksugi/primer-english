@@ -420,16 +420,22 @@ button.speaker.speaking { color: white; background: var(--accent); }
   gap: .25rem;
 }
 .goal-edit-toggle:focus-visible { outline-offset: 0; }
-/* Leave room for the focus ring around the field. */
-.goal-form .goal-label { flex-wrap: wrap; gap: .65rem; white-space: nowrap; }
+.goal-form .goal-label { flex-wrap: wrap; white-space: nowrap; }
 /* The note covers the total in the same place. */
 .goal-status { display: grid; justify-items: end; margin-inline-start: auto; }
 .goal-status > * { grid-area: 1 / 1; }
 .goal-note { white-space: nowrap; }
-.goal-input {
-  width: 5.5rem;
+/* Just wide enough for four digits, so the row reads like the text it replaces. */
+.goal-form .goal-input {
+  width: 3.75rem;
   height: 44px;
+  padding-inline: .25rem;
+  text-align: center;
+  appearance: textfield;
 }
+.goal-input::-webkit-inner-spin-button { appearance: none; margin: 0; }
+/* The ring covers the border instead of adding a second frame. */
+.goal-input:focus-visible { outline-width: 2px; outline-offset: -1px; }
 .goal-error {
   display: flex;
   align-items: center;

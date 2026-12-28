@@ -15,7 +15,7 @@
 
 静的なHTML・CSS・JavaScriptをCloudflare Workerから配信します。Cloudflare Accessが全URLを保護し、Workerでも署名・発行元・アプリのAUDを検証します。公開リポジトリに音声、英語の文字起こし、生成済みの予習、APIキーは含めません。
 
-D1に番組、各回の情報、文字起こし、予習を保存します。Workflowsが生成処理を担当し、配信元の時刻付き文字起こし（WebVTT・SRT・Podcast用JSON、Lex Fridmanの公式文字起こし）を優先します。音声認識が必要な回はRSS音声を一度だけ非公開R2（30日で自動削除）へ一時キャッシュし、その同じ音声をフレーム単位で分割してWorkers AIのWhisperに渡します。CBR MP3の冒頭・末尾に広告がある場合はフレーム境界で切り落として時刻を0:00基準にそろえ、再生時も同一オリジンのRange配信で返します。予習はOpenAI Responses API（GPT-6.2 Sol）かAnthropic Messages API（Claude Opus 5.6）で生成し、既定はOpenAIです（[切り替え方](#予習を生成するaiの切り替え)）。キャッシュがない回や失効後は番組の配信元へ接続します。
+D1に番組、各回の情報、文字起こし、予習を保存します。Workflowsが生成処理を担当し、配信元の時刻付き文字起こし（WebVTT・SRT・Podcast用JSON、Lex Fridmanの公式文字起こし）を優先します。音声認識が必要な回はRSS音声を一度だけ非公開R2（30日で自動削除）へ一時キャッシュし、その同じ音声をフレーム単位で分割してWorkers AIのWhisperに渡します。CBR MP3の冒頭・末尾に広告がある場合はフレーム境界で切り落として時刻を0:00基準にそろえ、再生時も同一オリジンのRange配信で返します。予習はAnthropic Messages API（Claude Opus 5.6）で生成し、OpenAI Responses API（GPT-6.2 Sol）にも切り替えられます（[切り替え方](#予習を生成するaiの切り替え)）。キャッシュがない回や失効後は番組の配信元へ接続します。
 
 ## 開発とテスト
 
@@ -43,7 +43,7 @@ Nodeのテストは一時SQLiteを使います。ブラウザテストは架空�
 
 | 変数 | 内容 |
 |---|---|
-| `PRIMER_PROVIDER` | `openai`（既定）か `anthropic` |
+| `PRIMER_PROVIDER` | `anthropic`（現在の設定）か `openai` |
 | `OPENAI_MODEL` / `ANTHROPIC_MODEL` | それぞれで使うモデル |
 
 APIキーはWorker Secretの `OPENAI_API_KEY` / `ANTHROPIC_API_KEY` に、Cloudflareダッシュボードの該当Workerの **設定（Settings）> 変数とシークレット（Variables and Secrets）** か `npx wrangler secret put ANTHROPIC_API_KEY` で登録します。必要なのは選んだ側のキーだけです。キーを登録してから `PRIMER_PROVIDER` を変え、`main` へのマージで反映します。生成済みの予習は変わりません。

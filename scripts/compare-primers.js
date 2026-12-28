@@ -6,17 +6,19 @@ import { unstable_readConfig } from 'wrangler';
 import { providerNames } from '../worker/llm.js';
 import { download, RequestError } from '../worker/net.js';
 import { makePrimer } from '../worker/primer.js';
-import { parseTranscript } from '../worker/transcript.js';
+import { joinSentences, parseTranscript } from '../worker/transcript.js';
 
 const source = process.argv[2];
 if (!source) {
   console.error('文字起こしのURLかファイルを指定してください。');
   process.exit(1);
 }
-const segments = parseTranscript(
-  /^https?:/.test(source)
-    ? await download(source, { limit: 5 * 1024 * 1024 })
-    : await readFile(source, 'utf8'),
+const segments = joinSentences(
+  parseTranscript(
+    /^https?:/.test(source)
+      ? await download(source, { limit: 5 * 1024 * 1024 })
+      : await readFile(source, 'utf8'),
+  ),
 );
 if (!segments.length) {
   console.error('時刻付きの発話を読み取れませんでした。');

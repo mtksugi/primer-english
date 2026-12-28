@@ -28,6 +28,29 @@ export function cleanSegments(rows, duration) {
           ),
   }));
 }
+
+// 音声認識や番組側の区切りは文の途中でも切れるため、文の終わりまで1行につなげる。
+// 句読点のない文字起こしや広告の切れ目で行が長くならないよう、長さと間隔に上限を置く。
+const sentenceEnd = /[.!?…]["'”’)\]]*$/;
+const maxRowSec = 15;
+const maxGapSec = 1.5;
+export function joinSentences(rows) {
+  const joined = [];
+  for (const row of rows) {
+    const last = joined.at(-1);
+    if (
+      last &&
+      !sentenceEnd.test(last.text) &&
+      row.start - last.end <= maxGapSec &&
+      Math.max(last.end, row.end) - last.start <= maxRowSec
+    ) {
+      last.text += ' ' + row.text;
+      last.end = Math.max(last.end, row.end);
+    } else joined.push({ ...row });
+  }
+  return joined;
+}
+
 export function parseTranscript(raw, duration) {
   let rows = [];
   if (/^\s*[\[{]/.test(raw)) {

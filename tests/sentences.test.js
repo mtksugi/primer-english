@@ -45,8 +45,12 @@ test('a transcript without punctuation, a long speech and a break keep rows shor
   const speech = [row(0, 40, 'a long speech,'), row(40, 42, 'and more.')];
   assert.deepEqual(joinSentences(speech), speech);
 
-  const afterBreak = [row(0, 2, 'And now'), row(30, 32, 'an advert.')];
+  // どちらも合計は15秒以内で、間の長さだけが違う。
+  const afterBreak = [row(0, 2, 'And now'), row(3.6, 5, 'an advert.')];
   assert.deepEqual(joinSentences(afterBreak), afterBreak);
+  assert.deepEqual(joinSentences([row(0, 2, 'And now'), row(3.5, 5, 'a pause.')]), [
+    row(0, 5, 'And now a pause.'),
+  ]);
 });
 
 test('overlapping rows keep the latest end and the input is left untouched', () => {

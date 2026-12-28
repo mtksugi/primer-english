@@ -153,7 +153,7 @@ for (const { id, label, success, unusable } of providers) {
 
 test('PRIMER_PROVIDER alone switches the service; the prompt and schema stay the same', async (t) => {
   let mock = stubFetch(t, Response.json(providers[0].success));
-  await makePrimer(env, segments);
+  await makePrimer({ ...env, PRIMER_PROVIDER: 'openai' }, segments);
   const openai = sentRequest(mock);
   t.mock.restoreAll();
   mock = stubFetch(t, Response.json(providers[1].success));
@@ -205,11 +205,12 @@ test('PRIMER_PROVIDER alone switches the service; the prompt and schema stay the
   });
 });
 
-test('an unknown provider is rejected without a request', async (t) => {
+test('an unknown or missing provider is rejected without a request', async (t) => {
   const mock = stubFetch(t, Response.json({}));
-  await assert.rejects(
-    makePrimer({ ...env, PRIMER_PROVIDER: 'toString' }, segments),
-    { message: 'PRIMER_PROVIDER には openai か anthropic を指定してください。', status: 503 },
-  );
+  for (const PRIMER_PROVIDER of ['toString', '', undefined])
+    await assert.rejects(makePrimer({ ...env, PRIMER_PROVIDER }, segments), {
+      message: 'PRIMER_PROVIDER には openai か anthropic を指定してください。',
+      status: 503,
+    });
   assert.equal(mock.callCount(), 0);
 });

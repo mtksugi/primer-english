@@ -63,7 +63,7 @@ const providers = {
 export const providerNames = Object.keys(providers);
 
 export async function generateJson(env, { name, schema, instructions, input }) {
-  const id = env.PRIMER_PROVIDER || 'openai';
+  const id = env.PRIMER_PROVIDER;
   if (!Object.hasOwn(providers, id))
     throw new RequestError(
       'PRIMER_PROVIDER には ' + providerNames.join(' か ') + ' を指定してください。',

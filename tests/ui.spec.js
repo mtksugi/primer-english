@@ -1603,9 +1603,13 @@ test('annual goal editing fits narrow phones without moving the page', async ({ 
     await edit.click();
     const box = await field.boundingBox();
     expect(box.height).toBeGreaterThanOrEqual(44);
-    // The focus ring reaches 6px out of the field.
+    // The field sits as close to the words as the number it replaces, and shows all four digits.
     const unit = await detail.getByText('時間', { exact: true }).boundingBox();
-    expect(unit.x - (box.x + box.width)).toBeGreaterThan(6);
+    const gap = unit.x - (box.x + box.width);
+    expect(gap).toBeGreaterThan(1);
+    expect(gap).toBeLessThan(6);
+    await field.fill('2000');
+    expect(await field.evaluate((el) => el.scrollWidth <= el.clientWidth)).toBe(true);
     const track = await detail.getByRole('progressbar').boundingBox();
     expect(track.y - (box.y + box.height)).toBeGreaterThan(6);
     expect(Math.abs((await note.boundingBox()).y - box.y)).toBeLessThan(44);
